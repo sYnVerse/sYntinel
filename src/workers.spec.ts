@@ -551,6 +551,14 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
       const exec = (query: string, params: unknown[]): D1Result<any> => {
         const sql = query.replace(/\s+/g, ' ').trim();
+        if (sql.startsWith('SELECT MAX(recorded_at) AS latest FROM status_snapshots')) {
+          const latest =
+            snapshots.length > 0 ? Math.max(...snapshots.map((r) => r.recorded_at)) : null;
+          return {
+            success: true,
+            results: [{ latest }],
+          };
+        }
         if (sql.startsWith('SELECT s.service_id, s.status FROM status_snapshots s')) {
           const latest = new Map<string, (typeof snapshots)[number]>();
           for (const row of snapshots) {
@@ -794,6 +802,208 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('X-sYntinel-History-Mode')).toBe('simulated');
       expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+
+    it('warm-seeds D1 when /api/outages returns live data on empty/stale DB, skips fresh DB, and never seeds simulated outages', async () => {
+      const mock = createMockWorkerD1();
+      const baseNow = Date.UTC(2026, 11, 19, 12, 0, 0);
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      fetchSpy.mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            checks: [
+              {
+                id: 901,
+                name: 'Warm Seed Check',
+                status: 'up',
+                hostname: 'example.com',
+                lastresponsetime: 55,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+      // 1. Empty DB -> should warm-seed via waitUntil
+      const firstRes = await worker.fetch(
+        makeRequest('/api/outages'),
+        { DB: mock.db, PINGDOM_API_KEY: 'live-key' },
+        ctx,
+      );
+      expect(firstRes.headers.get('X-sYntinel-Mode')).toBe('live');
+      await Promise.all(waitUntilPromises.splice(0));
+      expect(mock.snapshots.length).toBe(1);
+      expect(mock.snapshots[0].service_id).toBe('pingdom-901');
+      expect(mock.snapshots[0].recorded_at).toBe(baseNow);
+
+      // 2. Within 5 min (after 60s throttle window) -> should skip warm-seed
+      nowSpy.mockReturnValue(baseNow + 2 * 60 * 1000);
+      await worker.fetch(
+        makeRequest('/api/outages'),
+        { DB: mock.db, PINGDOM_API_KEY: 'live-key' },
+        ctx,
+      );
+      await Promise.all(waitUntilPromises.splice(0));
+      expect(mock.snapshots.length).toBe(1);
+
+      // 3. Simulated override after >5 min -> must NEVER persist simulated outages
+      nowSpy.mockReturnValue(baseNow + 10 * 60 * 1000);
+      const simRes = await worker.fetch(
+        makeRequest('/api/outages?simulate=solar-flare'),
+        { DB: mock.db, PINGDOM_API_KEY: 'live-key' },
+        ctx,
+      );
+      expect(simRes.headers.get('X-sYntinel-Mode')).toBe('simulated');
+      await Promise.all(waitUntilPromises.splice(0));
+      expect(mock.snapshots.length).toBe(1);
+
+      // 4. Stale DB (>= 5 min old) on live data -> should warm-seed again
+      await worker.fetch(
+        makeRequest('/api/outages'),
+        { DB: mock.db, PINGDOM_API_KEY: 'live-key' },
+        ctx,
+      );
+      await Promise.all(waitUntilPromises.splice(0));
+      expect(mock.snapshots.length).toBe(2);
+      expect(mock.snapshots[1].recorded_at).toBe(baseNow + 10 * 60 * 1000);
+    });
+
+    it('logs and swallows D1 errors during warm-seed without failing /api/outages', async () => {
+      const baseNow = Date.UTC(2026, 11, 19, 13, 0, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const failingDb: D1Database = {
+        prepare: () => {
+          throw new Error('d1 write unavailable');
+        },
+        batch: async () => [],
+      };
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      fetchSpy.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            checks: [{ id: 902, name: 'Resilient Check', status: 'up', lastresponsetime: 40 }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+      const res = await worker.fetch(
+        makeRequest('/api/outages'),
+        { DB: failingDb, PINGDOM_API_KEY: 'live-key' },
+        ctx,
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-sYntinel-Mode')).toBe('live');
+      await Promise.all(waitUntilPromises);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Cold-start D1 warm-seed failed:',
+        expect.any(Error),
+      );
+    });
+
+    it('cancels unconsumed cloned response body on edge-cached public-feeds hit when D1 is fresh (< 5m)', async () => {
+      const mock = createMockWorkerD1();
+      const baseNow = Date.UTC(2026, 11, 19, 14, 0, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+
+      // Seed a fresh snapshot (1 minute ago, well within the 5m warm-seed window).
+      mock.snapshots.push({
+        id: 1,
+        recorded_at: baseNow - 60 * 1000,
+        service_id: 'statuspage-github',
+        service_name: 'GitHub',
+        status: 'up',
+        latency_ms: 42,
+        provider: 'public-feeds',
+      });
+
+      const cachedOutages: OutageDto[] = [
+        {
+          id: 'statuspage-github',
+          title: 'GitHub',
+          description: 'Operational.',
+          link: 'https://www.githubstatus.com',
+          thumbnail: 'https://cdn.simpleicons.org/github/ffffff',
+          latencyMs: 50,
+          latitude: 37.7749,
+          longitude: -122.4194,
+          uncertaintyKm: 80,
+          platform: 'statuspage',
+          status: 'up',
+          service: 'github',
+          timestamp: baseNow,
+        },
+      ];
+
+      const cloned = new Response(JSON.stringify(cachedOutages), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const cancelSpy = vi.spyOn(cloned.body!, 'cancel');
+      const cached = new Response(JSON.stringify(cachedOutages), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      vi.spyOn(cached, 'clone').mockReturnValue(cloned);
+
+      const originalCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: {
+          default: {
+            match: vi.fn().mockResolvedValue(cached),
+            put: vi.fn().mockResolvedValue(undefined),
+          },
+        },
+      });
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      try {
+        const res = await worker.fetch(makeRequest('/api/outages'), { DB: mock.db }, ctx);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
+        await Promise.all(waitUntilPromises);
+
+        expect(cancelSpy).toHaveBeenCalledTimes(1);
+        expect(mock.snapshots.length).toBe(1);
+      } finally {
+        if (originalCachesDescriptor) {
+          Object.defineProperty(globalThis, 'caches', originalCachesDescriptor);
+        } else {
+          delete (globalThis as { caches?: unknown }).caches;
+        }
+      }
     });
   });
 });

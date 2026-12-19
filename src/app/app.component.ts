@@ -17,9 +17,15 @@ import {
   saveGlobeNetworkLayers,
   type GlobeNetworkLayers,
 } from './globe-view/network-layers';
-import type { ServiceHistoryResponseDto, ServiceStatus } from './history.models';
+import type {
+  ServiceHistoryResponseDto,
+  ServiceStatus,
+  StatusTransitionDto,
+  UptimeBucketStatus,
+} from './history.models';
 import {
   HistoryService,
+  formatBucketTooltip,
   formatUtcShortTime,
   formatUtcTime,
 } from './history.service';
@@ -35,6 +41,17 @@ const FOCUS_FALLBACK_OUTAGE_KEYS: readonly string[] = ['simulated-github'];
 /** Covers layout + WebGL churn while entering/leaving Focus mode */
 const FOCUS_MODE_TRANSITION_MS = 1100;
 const FOCUS_MODE_TRANSITION_MS_REDUCED = 280;
+const FOCUS_AUTO_REFRESH_MS = 60_000;
+
+export type FocusTimeframeHours = 1 | 6 | 24 | 168;
+export type FocusScope = 'service' | 'fleet';
+export type FocusLogSeverityFilter = 'all' | 'down' | 'degraded';
+
+const FOCUS_STATUS_SORT_ORDER: Record<ServiceStatus, number> = {
+  down: 0,
+  degraded: 1,
+  up: 2,
+};
 
 const PORTABLE_UI_MEDIA_QUERY =
   '(max-width: 640px), (orientation: landscape) and (max-height: 520px)';
@@ -55,11 +72,28 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private readonly historyService = inject(HistoryService);
   private focusTransitionClearId: ReturnType<typeof setTimeout> | null = null;
+  private focusRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
   private portableUiMql: MediaQueryList | null = null;
   private focusHistoryAbortController: AbortController | null = null;
   private focusHistoryRequestSeq = 0;
 
   focusHistory: ServiceHistoryResponseDto | null = null;
+  focusHours: FocusTimeframeHours = 24;
+  focusScope: FocusScope = 'service';
+  focusLogSeverity: FocusLogSeverityFilter = 'all';
+
+  readonly focusTimeframeOptions: ReadonlyArray<{ hours: FocusTimeframeHours; label: string }> = [
+    { hours: 1, label: '1h' },
+    { hours: 6, label: '6h' },
+    { hours: 24, label: '24h' },
+    { hours: 168, label: '7d' },
+  ];
+
+  readonly focusSeverityOptions: ReadonlyArray<{ value: FocusLogSeverityFilter; label: string }> = [
+    { value: 'all', label: 'All' },
+    { value: 'down', label: 'Down' },
+    { value: 'degraded', label: 'Degraded' },
+  ];
 
   networkLayers: GlobeNetworkLayers = loadGlobeNetworkLayers();
   layersMenuOpen = false;
@@ -144,6 +178,54 @@ export class AppComponent implements OnInit, OnDestroy {
     return `Connected to live ${this.modeLabel} API. Displaying real-time outages.`;
   }
 
+  get effectiveFocusScope(): FocusScope {
+    return this.focusScope === 'service' && this.selectedOutage ? 'service' : 'fleet';
+  }
+
+  get focusTargetServiceId(): string | null {
+    return this.effectiveFocusScope === 'service' ? (this.selectedOutage?.id ?? null) : null;
+  }
+
+  get focusTimeframeBadgeLabel(): string {
+    switch (this.focusHours) {
+      case 1:
+        return '1H';
+      case 6:
+        return '6H';
+      case 168:
+        return '7D';
+      default:
+        return '24H';
+    }
+  }
+
+  get focusDashboardTitle(): string {
+    if (this.effectiveFocusScope === 'service' && this.selectedOutage) {
+      return this.selectedOutage.title;
+    }
+    return 'Global Network Systems';
+  }
+
+  get focusDashboardStatus(): ServiceStatus {
+    if (this.effectiveFocusScope === 'service' && this.selectedOutage) {
+      return this.selectedOutage.status;
+    }
+    const counts = this.focusFleetCounts;
+    if (counts.down > 0) return 'down';
+    if (counts.degraded > 0) return 'degraded';
+    return 'up';
+  }
+
+  get focusDashboardStatusLabel(): string {
+    if (this.effectiveFocusScope === 'service' && this.selectedOutage) {
+      return this.selectedOutage.status.toUpperCase();
+    }
+    const counts = this.focusFleetCounts;
+    if (counts.down > 0) return `${counts.down} DOWN`;
+    if (counts.degraded > 0) return `${counts.degraded} DEGRADED`;
+    return 'ALL OPERATIONAL';
+  }
+
   get hasFocusLiveHistory(): boolean {
     return (
       this.focusMode &&
@@ -151,8 +233,35 @@ export class AppComponent implements OnInit, OnDestroy {
       this.apiMode === 'live' &&
       this.focusHistory?.mode === 'live' &&
       this.focusHistory.totalSamples > 0 &&
-      this.focusHistory.serviceId === (this.selectedOutage?.id ?? null)
+      this.focusHistory.hours === this.focusHours &&
+      this.focusHistory.serviceId === this.focusTargetServiceId
     );
+  }
+
+  get focusLastSnapshotLabel(): string | null {
+    if (!this.hasFocusLiveHistory || !this.focusHistory) {
+      return null;
+    }
+    const series = this.focusHistory.latencySeries;
+    const newest =
+      series.length > 0
+        ? Math.max(...series.map((p) => p.timestamp))
+        : this.focusHistory.generatedAt;
+    return `${formatUtcTime(newest)} UTC`;
+  }
+
+  get focusPrimaryLatencyMs(): number {
+    if (this.effectiveFocusScope === 'service' && this.selectedOutage) {
+      return this.selectedOutage.latencyMs;
+    }
+    if (this.focusLatencyTelemetry.avgMs !== null) {
+      return this.focusLatencyTelemetry.avgMs;
+    }
+    if (this.allOutages.length > 0) {
+      const sum = this.allOutages.reduce((acc, o) => acc + o.latencyMs, 0);
+      return Math.round(sum / this.allOutages.length);
+    }
+    return 48;
   }
 
   get focusLatencyBars(): Array<{ heightPercent: number; status: ServiceStatus; title: string }> {
@@ -162,18 +271,22 @@ export class AppComponent implements OnInit, OnDestroy {
       return series.map((point) => ({
         heightPercent: Math.max(8, Math.round((point.latencyMs / maxLatency) * 100)),
         status: point.status,
-        title: `${formatUtcShortTime(point.timestamp)} UTC · ${point.latencyMs.toLocaleString()} ms · ${point.status.toUpperCase()}`,
+        title: `${this.formatWindowTimestamp(point.timestamp)} UTC · ${point.latencyMs.toLocaleString()} ms · ${point.status.toUpperCase()}`,
       }));
     }
 
-    const status: ServiceStatus = this.selectedOutage?.status ?? 'up';
-    const scale = this.selectedOutage
-      ? status === 'down'
-        ? 1
-        : status === 'degraded'
-          ? 0.5
-          : 0.15
-      : 0.1;
+    const status: ServiceStatus =
+      this.effectiveFocusScope === 'service' && this.selectedOutage
+        ? this.selectedOutage.status
+        : 'up';
+    const scale =
+      this.effectiveFocusScope === 'service' && this.selectedOutage
+        ? status === 'down'
+          ? 1
+          : status === 'degraded'
+            ? 0.5
+            : 0.15
+        : 0.1;
     return AppComponent.simulatedFocusBars.map((height) => ({
       heightPercent: height * scale,
       status,
@@ -181,35 +294,144 @@ export class AppComponent implements OnInit, OnDestroy {
     }));
   }
 
-  get focusLogEntries(): Array<{ time: string; message: string; color: string }> {
-    if (this.hasFocusLiveHistory && this.focusHistory) {
-      const transitions = this.focusHistory.transitions.slice(0, 5);
-      if (transitions.length === 0) {
-        return [
-          {
-            time: formatUtcTime(this.focusHistory.generatedAt),
-            message: 'No state changes recorded in the last 24 hours.',
-            color: '#10B981',
-          },
-        ];
-      }
-      return transitions.map((t) => {
-        const flow = `${t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT'} → ${t.nextStatus.toUpperCase()}`;
-        const prefix = this.selectedOutage ? `${flow}` : `${t.serviceName} (${flow})`;
-        return {
-          time: formatUtcTime(t.transitionedAt),
-          message: `${prefix} · ${t.latencyMs.toLocaleString()} ms — ${t.summary}`,
-          color:
-            t.nextStatus === 'down'
-              ? '#EF4444'
-              : t.nextStatus === 'degraded'
-                ? '#F59E0B'
-                : '#10B981',
-        };
-      });
+  get focusLatencyAxisLabels(): {
+    minLabel: string;
+    maxLabel: string;
+    startLabel: string;
+    endLabel: string;
+  } {
+    if (this.hasFocusLiveHistory && this.focusHistory && this.focusHistory.latencySeries.length > 0) {
+      const series = this.focusHistory.latencySeries;
+      const latencies = series.map((p) => p.latencyMs);
+      const timestamps = series.map((p) => p.timestamp);
+      const minMs = Math.min(...latencies);
+      const maxMs = Math.max(...latencies);
+      const startMs = Math.min(...timestamps);
+      const endMs = Math.max(...timestamps);
+      return {
+        minLabel: `${minMs.toLocaleString()} ms`,
+        maxLabel: `${maxMs.toLocaleString()} ms`,
+        startLabel: `${this.formatWindowTimestamp(startMs)} UTC`,
+        endLabel: `${this.formatWindowTimestamp(endMs)} UTC`,
+      };
     }
 
-    if (this.selectedOutage) {
+    return {
+      minLabel: '0 ms',
+      maxLabel: 'Simulated',
+      startLabel: `-${this.focusTimeframeBadgeLabel.toLowerCase()}`,
+      endLabel: 'Now',
+    };
+  }
+
+  get focusUptimeBuckets(): Array<{ status: UptimeBucketStatus; title: string }> {
+    if (this.hasFocusLiveHistory && this.focusHistory && this.focusHistory.buckets.length > 0) {
+      return this.focusHistory.buckets.map((bucket) => ({
+        status: bucket.status,
+        title: formatBucketTooltip(bucket),
+      }));
+    }
+    return [];
+  }
+
+  get focusLatencyTelemetry(): { avgMs: number | null; peakMs: number | null } {
+    if (!this.hasFocusLiveHistory || !this.focusHistory || this.focusHistory.latencySeries.length === 0) {
+      return { avgMs: null, peakMs: null };
+    }
+    const series = this.focusHistory.latencySeries;
+    let sum = 0;
+    let peak = 0;
+    for (const point of series) {
+      sum += point.latencyMs;
+      if (point.latencyMs > peak) {
+        peak = point.latencyMs;
+      }
+    }
+    return {
+      avgMs: Math.round(sum / series.length),
+      peakMs: peak,
+    };
+  }
+
+  get focusFleetCounts(): {
+    up: number;
+    degraded: number;
+    down: number;
+    total: number;
+    upPercent: number;
+    degradedPercent: number;
+    downPercent: number;
+  } {
+    let up = 0;
+    let degraded = 0;
+    let down = 0;
+    for (const outage of this.allOutages) {
+      if (outage.status === 'down') down += 1;
+      else if (outage.status === 'degraded') degraded += 1;
+      else up += 1;
+    }
+    const total = up + degraded + down;
+    if (total === 0) {
+      return {
+        up: 0,
+        degraded: 0,
+        down: 0,
+        total: 0,
+        upPercent: 0,
+        degradedPercent: 0,
+        downPercent: 0,
+      };
+    }
+    return {
+      up,
+      degraded,
+      down,
+      total,
+      upPercent: (up / total) * 100,
+      degradedPercent: (degraded / total) * 100,
+      downPercent: (down / total) * 100,
+    };
+  }
+
+  get focusSortedServices(): GlobeOutagePoint[] {
+    return [...this.allOutages].sort((a, b) => {
+      const statusDiff = FOCUS_STATUS_SORT_ORDER[a.status] - FOCUS_STATUS_SORT_ORDER[b.status];
+      if (statusDiff !== 0) return statusDiff;
+      return a.title.localeCompare(b.title);
+    });
+  }
+
+  get focusFilteredTransitions(): StatusTransitionDto[] {
+    if (!this.hasFocusLiveHistory || !this.focusHistory) {
+      return [];
+    }
+    const list =
+      this.focusLogSeverity === 'all'
+        ? this.focusHistory.transitions
+        : this.focusHistory.transitions.filter((t) => t.nextStatus === this.focusLogSeverity);
+    return list.slice(0, 15);
+  }
+
+  get focusRecentHeartbeats(): Array<{
+    time: string;
+    latencyMs: number;
+    status: ServiceStatus;
+  }> {
+    if (!this.hasFocusLiveHistory || !this.focusHistory) {
+      return [];
+    }
+    return [...this.focusHistory.latencySeries]
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 10)
+      .map((p) => ({
+        time: formatUtcTime(p.timestamp),
+        latencyMs: p.latencyMs,
+        status: p.status,
+      }));
+  }
+
+  get focusSimulatedLogEntries(): Array<{ time: string; message: string; color: string }> {
+    if (this.effectiveFocusScope === 'service' && this.selectedOutage) {
       return [
         {
           time: '18:54:12',
@@ -237,23 +459,98 @@ export class AppComponent implements OnInit, OnDestroy {
     return [
       {
         time: '18:54:12',
-        message: 'Simulated uptime check passed from London',
+        message: 'Simulated fleet telemetry standby (no D1 samples available)',
         color: '#10B981',
       },
       {
         time: '18:52:45',
-        message: 'Simulated uptime check passed from Tokyo',
-        color: '#10B981',
+        message: 'Simulated monitoring cycle completed',
+        color: '#F59E0B',
       },
       {
         time: '18:50:02',
-        message: 'Simulated uptime check passed from Silicon Valley',
-        color: '#10B981',
+        message: 'Simulated NOC war room initialized',
+        color: '#94A3B8',
       },
     ];
   }
 
-  private refreshFocusHistory(): void {
+  formatTransitionUtc(epochMs: number): string {
+    return formatUtcTime(epochMs);
+  }
+
+  private formatWindowTimestamp(epochMs: number): string {
+    if (this.focusHours > 24) {
+      const date = new Date(epochMs);
+      if (Number.isNaN(date.getTime())) {
+        return '--/-- --:--';
+      }
+      const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(date.getUTCDate()).padStart(2, '0');
+      return `${mm}/${dd} ${formatUtcShortTime(epochMs)}`;
+    }
+    return formatUtcShortTime(epochMs);
+  }
+
+  findOutageById(serviceId: string): GlobeOutagePoint | undefined {
+    return this.allOutages.find((o) => o.id === serviceId || o.markerId === serviceId);
+  }
+
+  setFocusTimeframe(hours: FocusTimeframeHours): void {
+    if (this.focusHours === hours) {
+      return;
+    }
+    this.focusHours = hours;
+    this.refreshFocusHistory();
+  }
+
+  setFocusScope(scope: FocusScope): void {
+    if (scope === 'service' && !this.selectedOutage) {
+      return;
+    }
+    if (this.focusScope === scope) {
+      return;
+    }
+    this.focusScope = scope;
+    this.refreshFocusHistory();
+  }
+
+  setFocusLogSeverity(severity: FocusLogSeverityFilter): void {
+    this.focusLogSeverity = severity;
+  }
+
+  selectFocusService(outage: GlobeOutagePoint): void {
+    this.focusScope = 'service';
+    this.onOutageSelected(outage);
+  }
+
+  onFocusTransitionClick(transition: StatusTransitionDto): void {
+    if (this.effectiveFocusScope !== 'fleet') {
+      return;
+    }
+    const target = this.findOutageById(transition.serviceId);
+    if (target) {
+      this.selectFocusService(target);
+    }
+  }
+
+  private startFocusAutoRefresh(): void {
+    this.stopFocusAutoRefresh();
+    this.focusRefreshIntervalId = setInterval(() => {
+      if (this.focusMode) {
+        this.refreshFocusHistory({ bypassCache: true });
+      }
+    }, FOCUS_AUTO_REFRESH_MS);
+  }
+
+  private stopFocusAutoRefresh(): void {
+    if (this.focusRefreshIntervalId !== null) {
+      clearInterval(this.focusRefreshIntervalId);
+      this.focusRefreshIntervalId = null;
+    }
+  }
+
+  refreshFocusHistory(options?: { bypassCache?: boolean }): void {
     const seq = ++this.focusHistoryRequestSeq;
     this.focusHistoryAbortController?.abort();
     this.focusHistoryAbortController = null;
@@ -265,13 +562,22 @@ export class AppComponent implements OnInit, OnDestroy {
 
     const controller = new AbortController();
     this.focusHistoryAbortController = controller;
-    const serviceId = this.selectedOutage?.id ?? null;
-    if (this.focusHistory && this.focusHistory.serviceId !== serviceId) {
+    const serviceId = this.focusTargetServiceId;
+    const hours = this.focusHours;
+    if (
+      this.focusHistory &&
+      (this.focusHistory.serviceId !== serviceId || this.focusHistory.hours !== hours)
+    ) {
       this.focusHistory = null;
     }
 
     void this.historyService
-      .fetchHistory({ serviceId, hours: 24, signal: controller.signal })
+      .fetchHistory({
+        serviceId,
+        hours,
+        signal: controller.signal,
+        bypassCache: options?.bypassCache,
+      })
       .then((history) => {
         if (seq !== this.focusHistoryRequestSeq || controller.signal.aborted) {
           return;
@@ -286,6 +592,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopFocusAutoRefresh();
     this.focusHistoryAbortController?.abort();
     this.focusHistoryAbortController = null;
     if (this.focusTransitionClearId !== null) {
@@ -352,8 +659,10 @@ export class AppComponent implements OnInit, OnDestroy {
         if (this.selectedOutage) {
           this.sidebarInsetPx = 0;
         }
+        this.startFocusAutoRefresh();
         this.refreshFocusHistory();
       } else {
+        this.stopFocusAutoRefresh();
         this.refreshFocusHistory();
         if (this.sidebarOpen) {
           this.sidebarInsetPx = 640;
@@ -470,6 +779,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (this.selectedOutage) {
         this.sidebarInsetPx = 0;
       }
+      this.startFocusAutoRefresh();
       this.refreshFocusHistory();
     }
   }
@@ -481,6 +791,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.panelCloseAnimationStarted = false;
     this.sidebarInsetPx =
       this.focusMode && this.selectedOutage ? 0 : 640;
+    if (this.focusMode) {
+      this.focusScope = 'service';
+    }
     this.syncUrlQueryParams();
     if (this.focusMode) {
       this.refreshFocusHistory();

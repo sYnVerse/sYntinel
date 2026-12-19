@@ -20,9 +20,11 @@ test.describe('Focus Mode dashboard and transitions', () => {
     const dashboard = page.locator('.focus-dashboard');
     await expect(dashboard).toBeVisible();
     await expect(dashboard.locator('.focus-dashboard-title')).toHaveText('Global Network Systems');
-    await expect(dashboard.locator('.focus-dashboard-status-tag')).toHaveText('ALL OPERATIONAL');
-    await expect(dashboard.locator('.metric-value')).toHaveText('48 ms');
-    await expect(dashboard.locator('.node-dot')).toHaveCount(12);
+    await expect(dashboard.locator('.focus-dashboard-status-tag')).toHaveText('1 DOWN');
+    await expect(dashboard.locator('.node-dot')).toHaveCount(0);
+    await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText('Up 2');
+    await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText('Degraded 2');
+    await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText('Down 1');
     await expect(dashboard.locator('.log-line')).toHaveCount(3);
 
     // Wait for transition overlay to disappear before exiting
@@ -130,5 +132,126 @@ test.describe('Focus Mode dashboard and transitions', () => {
     await expect(dashboard.locator('.log-msg').first()).toContainText(
       'Live Focus Mode incident transition.',
     );
+  });
+
+  test('supports interactive timeframe switching (7d), Global Fleet toggle, service pills, and D1 telemetry with zero console errors', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(err.message);
+    });
+
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+    const liveOutages = NORMAL_OUTAGES.map((o) => ({
+      ...o,
+      id: o.id.replace('simulated-', 'statuspage-'),
+      platform: 'public-feeds',
+    }));
+    const seenHistoryRequests: Array<{ service: string | null; hours: number }> = [];
+
+    await setupAppRoutes(page, {
+      outages: liveOutages,
+      mode: 'live',
+      provider: 'public-feeds',
+      historyHandler: async (service, hours, route) => {
+        seenHistoryRequests.push({ service, hours });
+        const buckets = Array.from({ length: 30 }, (_, idx) => ({
+          startMs: baseMs - (30 - idx) * 60_000,
+          endMs: baseMs - (29 - idx) * 60_000,
+          status: idx === 29 ? 'down' : 'up',
+          avgLatencyMs: idx === 29 ? 4200 : 85,
+          maxLatencyMs: idx === 29 ? 4200 : 120,
+          sampleCount: 4,
+          upCount: idx === 29 ? 2 : 4,
+        }));
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'X-sYntinel-History-Mode': 'live',
+          },
+          body: JSON.stringify({
+            mode: 'live',
+            provider: 'public-feeds',
+            serviceId: service,
+            hours,
+            generatedAt: baseMs,
+            uptimePercent: 98.3,
+            totalSamples: 120,
+            buckets,
+            latencySeries: [
+              { timestamp: baseMs - 600_000, latencyMs: 80, status: 'up' },
+              { timestamp: baseMs - 300_000, latencyMs: 1100, status: 'degraded' },
+              { timestamp: baseMs, latencyMs: 4200, status: 'down' },
+            ],
+            transitions:
+              hours === 168
+                ? []
+                : [
+                    {
+                      id: 42,
+                      serviceId: service || 'statuspage-aws-us-east',
+                      serviceName: 'AWS us-east-1',
+                      provider: 'public-feeds',
+                      previousStatus: 'up',
+                      nextStatus: 'down',
+                      latencyMs: 4200,
+                      summary: 'Primary gateway unreachable.',
+                      transitionedAt: baseMs,
+                    },
+                  ],
+          }),
+        });
+      },
+    });
+
+    await page.goto('/?outage=statuspage-aws-us-east&focus=1');
+    const dashboard = page.getByRole('region', { name: 'Focus mode NOC dashboard' });
+    await expect(dashboard).toBeVisible();
+    await expect
+      .poll(() => seenHistoryRequests.length, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY');
+    await expect(dashboard.locator('[data-testid="focus-sla-uptime"]')).toHaveText('98.3%');
+    await expect(dashboard.locator('[data-testid="focus-sla-samples"]')).toHaveText('120');
+    await expect(dashboard.locator('[data-testid="focus-sla-peak"]')).toHaveText('4,200 ms');
+    await expect(dashboard.locator('.focus-uptime-cell')).toHaveCount(30);
+    await expect(dashboard.locator('.node-dot')).toHaveCount(0);
+    await expect(dashboard.locator('.focus-transition-row')).toHaveCount(1);
+    await expect(dashboard.locator('.focus-last-snapshot')).toContainText('12:00:00 UTC');
+
+    // Toggle Global Fleet
+    await dashboard.getByRole('button', { name: 'Global Fleet' }).click();
+    await expect(dashboard.locator('.focus-dashboard-title')).toHaveText('Global Network Systems');
+    await expect
+      .poll(() => seenHistoryRequests.some((r) => r.service === null && r.hours === 24))
+      .toBe(true);
+
+    // Switch timeframe to 7d (empty transitions -> shows no-incidents badge + D1 heartbeats)
+    await dashboard.getByRole('button', { name: '7d' }).click();
+    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 7D HISTORY');
+    await expect(dashboard.locator('.focus-no-incidents-badge')).toHaveText(
+      'No outages recorded in this window',
+    );
+    await expect(dashboard.locator('.focus-heartbeat-line')).toHaveCount(3);
+    await expect
+      .poll(() => seenHistoryRequests.some((r) => r.service === null && r.hours === 168))
+      .toBe(true);
+
+    // Click a service pill (Slack) to jump directly to it
+    await dashboard.locator('.focus-service-pill[data-service-id="statuspage-slack"]').click();
+    await expect(dashboard.locator('.focus-dashboard-title')).toHaveText('Slack');
+    await expect(page).toHaveURL(/outage=statuspage-slack/);
+    await expect
+      .poll(() => seenHistoryRequests.some((r) => r.service === 'statuspage-slack' && r.hours === 168))
+      .toBe(true);
+
+    expect(consoleErrors).toEqual([]);
   });
 });

@@ -42,6 +42,28 @@ describe('HistoryService', () => {
       expect.objectContaining({ signal: undefined }),
     );
 
+    // bypassCache: true forces a fresh network fetch and updates the cache entry
+    const refreshedPayload: ServiceHistoryResponseDto = {
+      ...payload,
+      generatedAt: 1_700_000_060_000,
+      uptimePercent: 100,
+      totalSamples: 21,
+    };
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify(refreshedPayload), { status: 200 }),
+    );
+    const bypassed = await service.fetchHistory({
+      serviceId: 'github',
+      hours: 24,
+      bypassCache: true,
+    });
+    expect(bypassed).toEqual(refreshedPayload);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    const cachedAfterBypass = await service.fetchHistory({ serviceId: 'github', hours: 24 });
+    expect(cachedAfterBypass).toEqual(refreshedPayload);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
     service.clearCache();
     fetchSpy.mockResolvedValue(new Response('error', { status: 500 }));
     const failed = await service.fetchHistory({ serviceId: 'github', hours: 24 });

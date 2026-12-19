@@ -58,6 +58,7 @@ export class HistoryService {
     serviceId?: string | null;
     hours?: number;
     signal?: AbortSignal;
+    bypassCache?: boolean;
   } = {}): Promise<ServiceHistoryResponseDto | null> {
     const normalizedServiceId = options.serviceId?.trim() || null;
     const hours =
@@ -66,9 +67,11 @@ export class HistoryService {
         : 24;
     const cacheKey = `${normalizedServiceId ?? '__fleet__'}::${hours}`;
 
-    const cached = this.cache.get(cacheKey);
-    if (cached && Date.now() - cached.cachedAt < HISTORY_CACHE_TTL_MS) {
-      return cached.data;
+    if (!options.bypassCache) {
+      const cached = this.cache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < HISTORY_CACHE_TTL_MS) {
+        return cached.data;
+      }
     }
 
     const params = new URLSearchParams({ hours: String(hours) });

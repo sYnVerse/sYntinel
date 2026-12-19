@@ -98,42 +98,130 @@
 
 @if (focusMode) {
   <div class="focus-stream-layer">
-    <!-- Premium Real-time System Dashboard in Focus Mode -->
-    <div class="focus-stream-layer__cover" aria-hidden="true">
-      <div class="focus-dashboard">
+    <!-- Interactive NOC War Room Dashboard in Focus Mode -->
+    <div class="focus-stream-layer__cover">
+      <div
+        class="focus-dashboard"
+        role="region"
+        aria-label="Focus mode NOC dashboard"
+      >
         <div class="focus-dashboard-grid">
-          <div class="focus-dashboard-bg-grid"></div>
-          
+          <div class="focus-dashboard-bg-grid" aria-hidden="true"></div>
+
           <div class="focus-dashboard-header">
             <div class="focus-dashboard-brand">
-              @if (selectedOutage) {
+              @if (effectiveFocusScope === 'service' && selectedOutage) {
                 <img [src]="selectedOutage.thumbnail" class="focus-dashboard-logo" alt="" />
               }
               <div class="focus-dashboard-title-group">
-                <span class="focus-dashboard-title">{{ selectedOutage ? selectedOutage.title : 'Global Network Systems' }}</span>
-                <span class="focus-dashboard-subtitle" [attr.data-platform]="selectedOutage ? selectedOutage.platform : appMode">
-                  {{ selectedOutage ? (selectedOutage.platform === 'simulated' ? 'SIMULATED DATA' : selectedOutage.platform.toUpperCase() + ' API') : (appMode === 'simulated' ? 'SIMULATION MODE' : 'LIVE FEED') }}
-                  ·
+                <span class="focus-dashboard-title">{{ focusDashboardTitle }}</span>
+                <div class="focus-dashboard-meta-row">
+                  <span
+                    class="focus-dashboard-subtitle"
+                    [attr.data-platform]="effectiveFocusScope === 'service' && selectedOutage ? selectedOutage.platform : appMode"
+                  >
+                    {{
+                      effectiveFocusScope === 'service' && selectedOutage
+                        ? (selectedOutage.platform === 'simulated' ? 'SIMULATED DATA' : selectedOutage.platform.toUpperCase() + ' API')
+                        : (appMode === 'simulated' ? 'SIMULATION MODE' : 'LIVE FEED')
+                    }}
+                  </span>
+                  <span class="focus-meta-sep" aria-hidden="true">·</span>
                   <span
                     class="focus-history-mode-badge"
                     [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
                   >
-                    {{ hasFocusLiveHistory ? 'LIVE 24H HISTORY' : 'SIMULATED HISTORY' }}
+                    {{ hasFocusLiveHistory ? ('LIVE ' + focusTimeframeBadgeLabel + ' HISTORY') : 'SIMULATED HISTORY' }}
                   </span>
-                </span>
+                  @if (focusLastSnapshotLabel) {
+                    <span class="focus-meta-sep" aria-hidden="true">·</span>
+                    <span class="focus-last-snapshot" data-testid="focus-last-snapshot">
+                      Last snapshot: {{ focusLastSnapshotLabel }}
+                    </span>
+                  }
+                </div>
               </div>
             </div>
-            <div class="focus-dashboard-status-tag" [attr.data-status]="selectedOutage ? selectedOutage.status : 'up'">
-              <span class="status-pulse-dot"></span>
-              {{ selectedOutage ? selectedOutage.status.toUpperCase() : 'ALL OPERATIONAL' }}
+
+            <div class="focus-dashboard-header-right">
+              <div
+                class="focus-dashboard-status-tag"
+                [attr.data-status]="focusDashboardStatus"
+              >
+                <span class="status-pulse-dot" aria-hidden="true"></span>
+                {{ focusDashboardStatusLabel }}
+              </div>
             </div>
           </div>
 
+          <!-- Controls Row: Timeframe Switcher & Scope Toggle -->
+          <div class="focus-controls-row">
+            <div class="focus-control-group" role="group" aria-label="History timeframe">
+              @for (opt of focusTimeframeOptions; track opt.hours) {
+                <button
+                  type="button"
+                  class="focus-pill-btn"
+                  [class.focus-pill-btn--active]="focusHours === opt.hours"
+                  [attr.aria-pressed]="focusHours === opt.hours"
+                  [attr.data-timeframe]="opt.label"
+                  (click)="setFocusTimeframe(opt.hours)"
+                >
+                  {{ opt.label }}
+                </button>
+              }
+            </div>
+
+            <div class="focus-control-group" role="group" aria-label="Telemetry scope">
+              <button
+                type="button"
+                class="focus-pill-btn"
+                [class.focus-pill-btn--active]="effectiveFocusScope === 'service'"
+                [attr.aria-pressed]="effectiveFocusScope === 'service'"
+                [disabled]="!selectedOutage"
+                data-scope="service"
+                (click)="setFocusScope('service')"
+              >
+                Selected Service
+              </button>
+              <button
+                type="button"
+                class="focus-pill-btn"
+                [class.focus-pill-btn--active]="effectiveFocusScope === 'fleet'"
+                [attr.aria-pressed]="effectiveFocusScope === 'fleet'"
+                data-scope="fleet"
+                (click)="setFocusScope('fleet')"
+              >
+                Global Fleet
+              </button>
+            </div>
+          </div>
+
+          <!-- Service Switcher Strip -->
+          @if (focusSortedServices.length > 0) {
+            <div class="focus-service-strip" role="navigation" aria-label="Switch monitored service">
+              @for (svc of focusSortedServices; track svc.markerId) {
+                <button
+                  type="button"
+                  class="focus-service-pill"
+                  [class.focus-service-pill--active]="effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId"
+                  [attr.data-status]="svc.status"
+                  [attr.data-service-id]="svc.id"
+                  [attr.aria-pressed]="effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId"
+                  (click)="selectFocusService(svc)"
+                >
+                  <span class="focus-service-pill__dot" [attr.data-status]="svc.status" aria-hidden="true"></span>
+                  <span class="focus-service-pill__name">{{ svc.title }}</span>
+                  <span class="focus-service-pill__latency">{{ svc.latencyMs | number }} ms</span>
+                </button>
+              }
+            </div>
+          }
+
           <div class="focus-dashboard-main">
-            <!-- Large Latency Indicator -->
+            <!-- Card 1: Latency & Uptime Timeline -->
             <div class="focus-dashboard-metric-card">
               <div class="metric-label-row">
-                <span class="metric-label">Latency / Response Time</span>
+                <span class="metric-label">Latency &amp; Uptime Timeline</span>
                 <span
                   class="focus-card-mode-tag"
                   [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
@@ -141,10 +229,25 @@
                   {{ hasFocusLiveHistory ? 'Live' : 'Simulated' }}
                 </span>
               </div>
-              <span class="metric-value" [style.color]="selectedOutage?.status === 'down' ? '#EF4444' : selectedOutage?.status === 'degraded' ? '#F59E0B' : '#10B981'">
-                {{ selectedOutage ? (selectedOutage.latencyMs | number) + ' ms' : '48 ms' }}
+
+              <span
+                class="metric-value"
+                [style.color]="focusDashboardStatus === 'down' ? '#EF4444' : focusDashboardStatus === 'degraded' ? '#F59E0B' : '#10B981'"
+              >
+                {{ focusPrimaryLatencyMs | number }} ms
               </span>
-              <div class="metric-chart-sim" [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'">
+
+              <div class="focus-latency-axis-top">
+                <span class="focus-axis-label">Peak {{ focusLatencyAxisLabels.maxLabel }}</span>
+                <span class="focus-axis-label">Min {{ focusLatencyAxisLabels.minLabel }}</span>
+              </div>
+
+              <div
+                class="metric-chart-sim"
+                [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
+                role="img"
+                [attr.aria-label]="hasFocusLiveHistory ? ('Latency chart over ' + focusTimeframeBadgeLabel) : 'Simulated latency chart'"
+              >
                 @for (bar of focusLatencyBars; track $index) {
                   <div
                     class="bar-sim"
@@ -154,37 +257,217 @@
                   ></div>
                 }
               </div>
-            </div>
 
-            <!-- Server Node Grid -->
-            <div class="focus-dashboard-nodes-card">
-              <span class="metric-label">Active Probe Nodes</span>
-              <div class="node-dots-grid">
-                @for (dot of [1,2,3,4,5,6,7,8,9,10,11,12]; track $index) {
-                  <span class="node-dot" [attr.data-node-status]="selectedOutage ? (selectedOutage.status === 'down' ? ($index % 4 === 0 ? 'degraded' : 'down') : 'degraded') : 'up'"></span>
-                }
+              <div class="focus-latency-axis-bottom">
+                <span class="focus-axis-label">{{ focusLatencyAxisLabels.startLabel }}</span>
+                <span class="focus-axis-label">{{ focusLatencyAxisLabels.endLabel }}</span>
               </div>
+
+              @if (focusUptimeBuckets.length > 0) {
+                <div class="focus-uptime-strip-wrap">
+                  <div class="focus-uptime-strip-label">
+                    <span>{{ focusTimeframeBadgeLabel }} Uptime Buckets</span>
+                    <span>{{ focusUptimeBuckets.length }} windows</span>
+                  </div>
+                  <div
+                    class="focus-uptime-strip"
+                    role="list"
+                    [attr.aria-label]="focusTimeframeBadgeLabel + ' uptime buckets'"
+                  >
+                    @for (bucket of focusUptimeBuckets; track $index) {
+                      <div
+                        class="focus-uptime-cell"
+                        role="listitem"
+                        [attr.data-cell-status]="bucket.status"
+                        [attr.title]="bucket.title"
+                      ></div>
+                    }
+                  </div>
+                </div>
+              }
             </div>
 
-            <!-- Real-Time Log Feed -->
-            <div class="focus-dashboard-logs-card">
+            <!-- Card 2: Real D1 SLA & Fleet Telemetry -->
+            <div class="focus-dashboard-sla-card">
               <div class="metric-label-row">
-                <span class="metric-label">Incident Log Feed</span>
+                <span class="metric-label">SLA &amp; Fleet Telemetry</span>
                 <span
                   class="focus-card-mode-tag"
                   [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
                 >
-                  {{ hasFocusLiveHistory ? 'Live' : 'Simulated' }}
+                  {{ hasFocusLiveHistory ? 'D1 Live' : 'No D1 Samples' }}
                 </span>
               </div>
+
+              <div class="focus-sla-stats-grid">
+                <div class="focus-sla-stat">
+                  <span class="focus-sla-stat__label">Uptime</span>
+                  <span class="focus-sla-stat__value" data-testid="focus-sla-uptime">
+                    {{
+                      hasFocusLiveHistory && focusHistory?.uptimePercent !== null
+                        ? (focusHistory!.uptimePercent! | number:'1.1-1') + '%'
+                        : '—'
+                    }}
+                  </span>
+                </div>
+                <div class="focus-sla-stat">
+                  <span class="focus-sla-stat__label">Samples</span>
+                  <span class="focus-sla-stat__value" data-testid="focus-sla-samples">
+                    {{ hasFocusLiveHistory ? (focusHistory!.totalSamples | number) : '0' }}
+                  </span>
+                </div>
+                <div class="focus-sla-stat">
+                  <span class="focus-sla-stat__label">Avg Latency</span>
+                  <span class="focus-sla-stat__value" data-testid="focus-sla-avg">
+                    {{ focusLatencyTelemetry.avgMs !== null ? (focusLatencyTelemetry.avgMs | number) + ' ms' : '—' }}
+                  </span>
+                </div>
+                <div class="focus-sla-stat">
+                  <span class="focus-sla-stat__label">Peak Latency</span>
+                  <span class="focus-sla-stat__value" data-testid="focus-sla-peak">
+                    {{ focusLatencyTelemetry.peakMs !== null ? (focusLatencyTelemetry.peakMs | number) + ' ms' : '—' }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="focus-fleet-breakdown">
+                <div class="focus-fleet-breakdown__header">
+                  <span class="focus-sla-stat__label">Fleet Health Breakdown</span>
+                  <span class="focus-fleet-breakdown__total">{{ focusFleetCounts.total }} monitored</span>
+                </div>
+                <div
+                  class="focus-health-bar"
+                  role="img"
+                  [attr.aria-label]="'Fleet health: ' + focusFleetCounts.up + ' up, ' + focusFleetCounts.degraded + ' degraded, ' + focusFleetCounts.down + ' down'"
+                >
+                  @if (focusFleetCounts.downPercent > 0) {
+                    <span
+                      class="focus-health-bar__seg focus-health-bar__seg--down"
+                      [style.width.%]="focusFleetCounts.downPercent"
+                    ></span>
+                  }
+                  @if (focusFleetCounts.degradedPercent > 0) {
+                    <span
+                      class="focus-health-bar__seg focus-health-bar__seg--degraded"
+                      [style.width.%]="focusFleetCounts.degradedPercent"
+                    ></span>
+                  }
+                  @if (focusFleetCounts.upPercent > 0) {
+                    <span
+                      class="focus-health-bar__seg focus-health-bar__seg--up"
+                      [style.width.%]="focusFleetCounts.upPercent"
+                    ></span>
+                  }
+                </div>
+                <div class="focus-fleet-counts" data-testid="focus-fleet-counts">
+                  <span class="focus-fleet-count focus-fleet-count--up">Up {{ focusFleetCounts.up }}</span>
+                  <span class="focus-fleet-count focus-fleet-count--degraded">Degraded {{ focusFleetCounts.degraded }}</span>
+                  <span class="focus-fleet-count focus-fleet-count--down">Down {{ focusFleetCounts.down }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 3: Real D1 Incident Log Feed -->
+            <div class="focus-dashboard-logs-card">
+              <div class="metric-label-row focus-logs-header">
+                <div class="focus-logs-title-wrap">
+                  <span class="metric-label">Incident Log Feed</span>
+                  <span
+                    class="focus-card-mode-tag"
+                    [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
+                  >
+                    {{ hasFocusLiveHistory ? 'Live' : 'Simulated' }}
+                  </span>
+                </div>
+                <div class="focus-control-group focus-control-group--compact" role="group" aria-label="Filter log severity">
+                  @for (opt of focusSeverityOptions; track opt.value) {
+                    <button
+                      type="button"
+                      class="focus-pill-btn focus-pill-btn--sm"
+                      [class.focus-pill-btn--active]="focusLogSeverity === opt.value"
+                      [attr.aria-pressed]="focusLogSeverity === opt.value"
+                      [attr.data-severity-filter]="opt.value"
+                      (click)="setFocusLogSeverity(opt.value)"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  }
+                </div>
+              </div>
+
               <div class="log-lines">
-                @for (entry of focusLogEntries; track $index) {
-                  <div class="log-line">
-                    <span class="log-time">[UTC {{ entry.time }}]</span>
-                    <span class="log-msg" [style.color]="entry.color">
-                      {{ entry.message }}
-                    </span>
-                  </div>
+                @if (hasFocusLiveHistory) {
+                  @if (focusFilteredTransitions.length > 0) {
+                    @for (t of focusFilteredTransitions; track t.id ?? $index) {
+                      @if (effectiveFocusScope === 'fleet' && findOutageById(t.serviceId)) {
+                        <button
+                          type="button"
+                          class="focus-transition-row focus-transition-row--clickable"
+                          (click)="onFocusTransitionClick(t)"
+                        >
+                          <span class="log-time">[UTC {{ formatTransitionUtc(t.transitionedAt) }}]</span>
+                          <span class="focus-transition-service">{{ t.serviceName }}</span>
+                          <span class="focus-transition-flow">
+                            <span class="focus-status-pill" [attr.data-status]="t.previousStatus ?? 'unknown'">
+                              {{ t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT' }}
+                            </span>
+                            <span class="focus-transition-arrow" aria-hidden="true">→</span>
+                            <span class="focus-status-pill" [attr.data-status]="t.nextStatus">
+                              {{ t.nextStatus.toUpperCase() }}
+                            </span>
+                          </span>
+                          <span class="focus-transition-latency">{{ t.latencyMs | number }} ms</span>
+                          <span class="log-msg">{{ t.summary }}</span>
+                        </button>
+                      } @else {
+                        <div class="focus-transition-row">
+                          <span class="log-time">[UTC {{ formatTransitionUtc(t.transitionedAt) }}]</span>
+                          @if (effectiveFocusScope === 'fleet') {
+                            <span class="focus-transition-service">{{ t.serviceName }}</span>
+                          }
+                          <span class="focus-transition-flow">
+                            <span class="focus-status-pill" [attr.data-status]="t.previousStatus ?? 'unknown'">
+                              {{ t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT' }}
+                            </span>
+                            <span class="focus-transition-arrow" aria-hidden="true">→</span>
+                            <span class="focus-status-pill" [attr.data-status]="t.nextStatus">
+                              {{ t.nextStatus.toUpperCase() }}
+                            </span>
+                          </span>
+                          <span class="focus-transition-latency">{{ t.latencyMs | number }} ms</span>
+                          <span class="log-msg">{{ t.summary }}</span>
+                        </div>
+                      }
+                    }
+                  } @else {
+                    <div class="focus-no-incidents-badge" role="status">
+                      @if (focusLogSeverity === 'all') {
+                        No outages recorded in this window
+                      } @else {
+                        No matching {{ focusLogSeverity }} transitions in this window
+                      }
+                    </div>
+                    @for (hb of focusRecentHeartbeats; track $index) {
+                      <div class="log-line focus-heartbeat-line">
+                        <span class="log-time">[UTC {{ hb.time }}]</span>
+                        <span class="focus-meta-sep" aria-hidden="true">·</span>
+                        <span class="focus-heartbeat-latency">{{ hb.latencyMs | number }} ms</span>
+                        <span class="focus-meta-sep" aria-hidden="true">·</span>
+                        <span class="focus-status-pill" [attr.data-status]="hb.status">
+                          {{ hb.status.toUpperCase() }}
+                        </span>
+                      </div>
+                    }
+                  }
+                } @else {
+                  @for (entry of focusSimulatedLogEntries; track $index) {
+                    <div class="log-line">
+                      <span class="log-time">[UTC {{ entry.time }}]</span>
+                      <span class="log-msg" [style.color]="entry.color">
+                        {{ entry.message }}
+                      </span>
+                    </div>
+                  }
                 }
               </div>
             </div>
