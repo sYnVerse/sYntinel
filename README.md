@@ -108,11 +108,51 @@ Provider precedence for `/api/outages`:
 3. Free live public feeds (Statuspage v2, Google Cloud Status, IODA), cached for 60 seconds.
 4. Built-in simulation engine only if all upstream feeds fail.
 
+## Persisted 24h Uptime History (Cloudflare D1 + Cron)
+
+When a Cloudflare D1 database is bound as `DB`, the Worker runs a 5-minute Cron Trigger (`*/5 * * * *`) to snapshot live service statuses and state transitions into D1 (with 7-day retention) and serves aggregated 24-hour history from `GET /api/history`. When `DB` is not bound or no snapshots exist yet, `/api/history` gracefully returns `mode: "simulated"` (`X-sYntinel-History-Mode: simulated`) and the UI falls back to the simulated timeline.
+
+### Setup
+
+1. Create the D1 database:
+
+   ```bash
+   npx wrangler d1 create syntinel-history
+   ```
+
+2. Uncomment the `d1_databases` block in `wrangler.jsonc` and paste the generated `database_id`:
+
+   ```jsonc
+   "d1_databases": [
+     {
+       "binding": "DB",
+       "database_name": "syntinel-history",
+       "database_id": "<your-d1-database-id>",
+       "migrations_dir": "migrations"
+     }
+   ]
+   ```
+
+3. Apply migrations locally and remotely:
+
+   ```bash
+   npx wrangler d1 migrations apply syntinel-history --local
+   npx wrangler d1 migrations apply syntinel-history --remote
+   ```
+
+4. Test the Cron Trigger locally:
+
+   ```bash
+   npx wrangler dev --test-scheduled
+   curl "http://localhost:8787/__scheduled?cron=*/5+*+*+*+*"
+   ```
+
 ## Project Structure
 
 ```
 src/
-├── workers.ts                          # Cloudflare Worker — /api/outages endpoint
+├── workers.ts                          # Cloudflare Worker — /api/outages, /api/history & Cron Trigger
+├── history.ts                          # D1 history persistence, transition detection & bucketing
 ├── geolocation.ts                      # Text & coordinate geolocation helpers
 ├── providers/
 │   ├── icons.ts                        # Shared status color, truncation & icon lookup
@@ -122,6 +162,8 @@ src/
 │   └── public-feeds.ts                 # Parallel public feed aggregator
 ├── app/
 │   ├── app.component.*                 # Root component — focus mode, sidebar wiring
+│   ├── history.models.ts               # Shared history DTO types
+│   ├── history.service.ts              # Cached /api/history client with AbortController
 │   ├── outage.models.ts                # GlobeOutagePoint interface
 │   ├── globe-map.models.ts             # Globe data types
 │   ├── globe-view/                     # 3D globe (globe.gl + Three.js)
@@ -129,6 +171,8 @@ src/
 ├── environments/
 │   ├── environment.ts                  # Dev config
 │   └── environment.production.ts       # Prod config
+migrations/
+└── 0001_history.sql                    # Cloudflare D1 schema for snapshots & transitions
 proxy.conf.json                         # Dev proxy → Wrangler
 wrangler.jsonc                          # Cloudflare Workers config
 ```

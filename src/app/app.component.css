@@ -828,6 +828,44 @@
   color: rgba(148, 163, 184, 0.8);
 }
 
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.focus-history-mode-badge[data-history-mode="live"],
+.focus-card-mode-tag[data-history-mode="live"] {
+  color: #34d399;
+}
+
+.focus-history-mode-badge[data-history-mode="simulated"],
+.focus-card-mode-tag[data-history-mode="simulated"] {
+  color: #fbbf24;
+}
+
+.focus-card-mode-tag {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.06rem 0.32rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.focus-card-mode-tag[data-history-mode="live"] {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.focus-card-mode-tag[data-history-mode="simulated"] {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+}
+
 .metric-value {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 1.5rem;
@@ -850,6 +888,14 @@
   border-radius: 1px;
   background: linear-gradient(180deg, #10B981, #059669);
   opacity: 0.85;
+}
+
+.bar-sim[data-bar-status="degraded"] {
+  background: linear-gradient(180deg, #F59E0B, #D97706);
+}
+
+.bar-sim[data-bar-status="down"] {
+  background: linear-gradient(180deg, #EF4444, #DC2626);
 }
 
 .focus-dashboard-nodes-card {

@@ -68,4 +68,67 @@ test.describe('Focus Mode dashboard and transitions', () => {
     await expect(page.locator('.focus-mode-transition-overlay')).toBeHidden({ timeout: 10_000 });
     await expect(page.locator('.site-brand')).toBeVisible();
   });
+
+  test('renders live persisted latency series and transitions in Focus Mode when /api/history is live', async ({
+    page,
+  }) => {
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+    const liveOutages = NORMAL_OUTAGES.map((o) =>
+      o.id === 'simulated-aws-us-east'
+        ? { ...o, id: 'statuspage-aws', platform: 'public-feeds' }
+        : { ...o, platform: 'public-feeds' },
+    );
+
+    await setupAppRoutes(page, {
+      outages: liveOutages,
+      mode: 'live',
+      provider: 'public-feeds',
+      historyHandler: async (service, hours, route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'X-sYntinel-History-Mode': 'live',
+          },
+          body: JSON.stringify({
+            mode: 'live',
+            provider: 'public-feeds',
+            serviceId: service,
+            hours,
+            generatedAt: baseMs,
+            uptimePercent: 95.0,
+            totalSamples: 20,
+            buckets: [],
+            latencySeries: [
+              { timestamp: baseMs - 600_000, latencyMs: 80, status: 'up' },
+              { timestamp: baseMs - 300_000, latencyMs: 1100, status: 'degraded' },
+              { timestamp: baseMs, latencyMs: 4200, status: 'down' },
+            ],
+            transitions: [
+              {
+                id: 1,
+                serviceId: service || 'statuspage-aws',
+                serviceName: 'AWS us-east-1',
+                provider: 'public-feeds',
+                previousStatus: 'degraded',
+                nextStatus: 'down',
+                latencyMs: 4200,
+                summary: 'Live Focus Mode incident transition.',
+                transitionedAt: baseMs,
+              },
+            ],
+          }),
+        });
+      },
+    });
+
+    await page.goto('/?outage=statuspage-aws&focus=1');
+    const dashboard = page.locator('.focus-dashboard');
+    await expect(dashboard).toBeVisible();
+    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY');
+    await expect(dashboard.locator('.bar-sim')).toHaveCount(3);
+    await expect(dashboard.locator('.log-msg').first()).toContainText(
+      'Live Focus Mode incident transition.',
+    );
+  });
 });

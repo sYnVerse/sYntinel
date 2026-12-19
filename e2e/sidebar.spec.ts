@@ -144,4 +144,132 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
     expect(resizedBox).not.toBeNull();
     expect(resizedBox!.width).toBeGreaterThan(initialBox!.width + 80);
   });
+
+  test('renders live persisted 24h uptime log, buckets, uptime %, and transition history from /api/history', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+    const liveOutages = NORMAL_OUTAGES.map((o) =>
+      o.id === 'simulated-aws-us-east'
+        ? { ...o, id: 'statuspage-aws', platform: 'public-feeds' }
+        : { ...o, platform: 'public-feeds' },
+    );
+
+    await setupAppRoutes(page, {
+      outages: liveOutages,
+      mode: 'live',
+      provider: 'public-feeds',
+      historyHandler: async (service, hours, route) => {
+        const buckets = Array.from({ length: 30 }, (_, i) => ({
+          startMs: baseMs - (30 - i) * 48 * 60_000,
+          endMs: baseMs - (29 - i) * 48 * 60_000,
+          status: i < 3 ? 'unknown' : i === 28 ? 'down' : i === 27 ? 'degraded' : 'up',
+          avgLatencyMs: i < 3 ? null : i === 28 ? 4100 : 88,
+          maxLatencyMs: i < 3 ? null : i === 28 ? 4500 : 120,
+          sampleCount: i < 3 ? 0 : 4,
+          upCount: i < 3 ? 0 : i === 28 || i === 27 ? 0 : 4,
+        }));
+
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'X-sYntinel-History-Mode': 'live',
+            'Access-Control-Expose-Headers':
+              'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
+          },
+          body: JSON.stringify({
+            mode: 'live',
+            provider: 'public-feeds',
+            serviceId: service,
+            hours,
+            generatedAt: baseMs,
+            uptimePercent: 93.2,
+            totalSamples: 108,
+            buckets,
+            latencySeries: [
+              { timestamp: baseMs - 600_000, latencyMs: 88, status: 'up' },
+              { timestamp: baseMs, latencyMs: 4100, status: 'down' },
+            ],
+            transitions: [
+              {
+                id: 1,
+                serviceId: service || 'statuspage-aws',
+                serviceName: 'AWS us-east-1',
+                provider: 'public-feeds',
+                previousStatus: 'up',
+                nextStatus: 'down',
+                latencyMs: 4100,
+                summary: 'Persisted outage transition from D1.',
+                transitionedAt: baseMs - 5 * 60_000,
+              },
+            ],
+          }),
+        });
+      },
+    });
+
+    await page.goto('/?outage=statuspage-aws');
+
+    const dialog = page.getByRole('dialog', { name: 'Outage details' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.timeline-header')).toContainText('Live 24h Uptime Log');
+    await expect(dialog.locator('.timeline-header-summary')).toHaveText('93.2% Uptime');
+    await expect(dialog.locator('.timeline-cell').nth(0)).toHaveAttribute(
+      'data-cell-status',
+      'unknown',
+    );
+    await expect(dialog.locator('.timeline-cell').nth(27)).toHaveAttribute(
+      'data-cell-status',
+      'degraded',
+    );
+    await expect(dialog.locator('.timeline-cell').nth(28)).toHaveAttribute(
+      'data-cell-status',
+      'down',
+    );
+    await expect(dialog.locator('.history-transitions-section')).toBeVisible();
+    await expect(dialog.locator('.history-transition-summary')).toHaveText(
+      'Persisted outage transition from D1.',
+    );
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('falls back cleanly to Simulated 24h Uptime Log when /api/history returns simulated mode', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    const liveOutages = NORMAL_OUTAGES.map((o) =>
+      o.id === 'simulated-github'
+        ? { ...o, id: 'statuspage-github', platform: 'public-feeds' }
+        : { ...o, platform: 'public-feeds' },
+    );
+
+    await setupAppRoutes(page, {
+      outages: liveOutages,
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+
+    await page.goto('/?outage=statuspage-github');
+
+    const dialog = page.getByRole('dialog', { name: 'Outage details' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.timeline-header')).toContainText('Simulated 24h Uptime Log');
+    await expect(dialog.locator('.history-mode-badge')).toHaveText('Simulated');
+    await expect(dialog.locator('.history-transitions-section')).toBeHidden();
+    expect(consoleErrors).toEqual([]);
+  });
 });

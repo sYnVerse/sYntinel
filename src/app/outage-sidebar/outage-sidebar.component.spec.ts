@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OutageSidebarComponent } from './outage-sidebar.component';
+import { HistoryService } from '../history.service';
+import type { ServiceHistoryResponseDto } from '../history.models';
 import type { GlobeOutagePoint } from '../outage.models';
 
 function makeOutage(overrides: Partial<GlobeOutagePoint> = {}): GlobeOutagePoint {
@@ -214,6 +216,158 @@ describe('OutageSidebarComponent', () => {
       cards[0].click();
       expect(pickSpy).toHaveBeenCalledTimes(1);
       expect(pickSpy).toHaveBeenCalledWith(a);
+    });
+  });
+
+  describe('persisted 24h uptime history', () => {
+    function makeLiveHistory(
+      overrides: Partial<ServiceHistoryResponseDto> = {},
+    ): ServiceHistoryResponseDto {
+      const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+      const buckets = Array.from({ length: 30 }, (_, i) => ({
+        startMs: baseMs - (30 - i) * 48 * 60_000,
+        endMs: baseMs - (29 - i) * 48 * 60_000,
+        status: (i < 5 ? 'unknown' : i === 28 ? 'down' : i === 27 ? 'degraded' : 'up') as
+          | 'up'
+          | 'degraded'
+          | 'down'
+          | 'unknown',
+        avgLatencyMs: i < 5 ? null : i === 28 ? 3100 : 85,
+        maxLatencyMs: i < 5 ? null : i === 28 ? 4200 : 110,
+        sampleCount: i < 5 ? 0 : 4,
+        upCount: i < 5 ? 0 : i === 28 || i === 27 ? 0 : 4,
+      }));
+
+      return {
+        mode: 'live',
+        provider: 'public-feeds',
+        serviceId: 'pingdom-9',
+        hours: 24,
+        generatedAt: baseMs,
+        uptimePercent: 92.4,
+        totalSamples: 100,
+        buckets,
+        latencySeries: [{ timestamp: baseMs - 60_000, latencyMs: 85, status: 'up' }],
+        transitions: [
+          {
+            id: 1,
+            serviceId: 'pingdom-9',
+            serviceName: 'AWS us-east-1',
+            provider: 'public-feeds',
+            previousStatus: 'degraded',
+            nextStatus: 'down',
+            latencyMs: 3100,
+            summary: 'Regional outage detected.',
+            transitionedAt: baseMs - 10 * 60_000,
+          },
+        ],
+        ...overrides,
+      };
+    }
+
+    it('renders live persisted timeline cells, unknown buckets, uptime %, and transitions', async () => {
+      const historyService = TestBed.inject(HistoryService);
+      historyService.clearCache();
+      const fetchSpy = vi
+        .spyOn(historyService, 'fetchHistory')
+        .mockResolvedValue(makeLiveHistory());
+
+      const target = makeOutage({ id: 'pingdom-9', title: 'AWS us-east-1', status: 'down' });
+      fixture.componentRef.setInput('apiMode', 'live');
+      fixture.componentRef.setInput('currentSimulation', 'none');
+      fixture.componentRef.setInput('outage', target);
+      fixture.detectChanges();
+
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ serviceId: 'pingdom-9', hours: 24 }),
+      );
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('.timeline-header')?.textContent).toContain('Live 24h Uptime Log');
+      expect(el.querySelector('.history-mode-badge')?.textContent?.trim()).toBe('Live');
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('92.4% Uptime');
+
+      const cells = el.querySelectorAll('.timeline-cell');
+      expect(cells.length).toBe(30);
+      expect(cells[0].getAttribute('data-cell-status')).toBe('unknown');
+      expect(cells[27].getAttribute('data-cell-status')).toBe('degraded');
+      expect(cells[28].getAttribute('data-cell-status')).toBe('down');
+      expect(cells[29].getAttribute('data-cell-status')).toBe('up');
+      expect(cells[28].getAttribute('title')).toContain('DOWN');
+      expect(cells[0].getAttribute('title')).toContain('No samples');
+
+      expect(el.querySelector('.history-transitions-section')).not.toBeNull();
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
+        'Regional outage detected.',
+      );
+      expect(el.querySelector('.history-transition-item')?.textContent).toContain('DEGRADED');
+      expect(el.querySelector('.history-transition-item')?.textContent).toContain('DOWN');
+      expect(el.querySelector('.history-transition-item')?.textContent).toContain('3,100 ms');
+    });
+
+    it('shows empty-state message when live history has zero transitions in the last 24h', async () => {
+      const historyService = TestBed.inject(HistoryService);
+      historyService.clearCache();
+      vi.spyOn(historyService, 'fetchHistory').mockResolvedValue(
+        makeLiveHistory({ uptimePercent: 100, transitions: [] }),
+      );
+
+      fixture.componentRef.setInput('apiMode', 'live');
+      fixture.componentRef.setInput('currentSimulation', 'none');
+      fixture.componentRef.setInput('outage', makeOutage({ id: 'pingdom-9' }));
+      fixture.detectChanges();
+
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('.history-transitions-empty')?.textContent?.trim()).toBe(
+        'No state changes recorded in the last 24 hours.',
+      );
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('100% Uptime');
+    });
+
+    it('falls back to simulated 30-cell timeline when /api/history returns simulated mode or simulation preset is active', async () => {
+      const historyService = TestBed.inject(HistoryService);
+      historyService.clearCache();
+      const fetchSpy = vi.spyOn(historyService, 'fetchHistory').mockResolvedValue({
+        mode: 'simulated',
+        provider: 'simulated',
+        serviceId: 'pingdom-9',
+        hours: 24,
+        generatedAt: Date.now(),
+        uptimePercent: null,
+        totalSamples: 0,
+        buckets: [],
+        latencySeries: [],
+        transitions: [],
+      });
+
+      fixture.componentRef.setInput('apiMode', 'live');
+      fixture.componentRef.setInput('currentSimulation', 'none');
+      fixture.componentRef.setInput('outage', makeOutage({ id: 'pingdom-9', status: 'degraded' }));
+      fixture.detectChanges();
+
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
+      expect(el.querySelector('.history-mode-badge')?.textContent?.trim()).toBe('Simulated');
+      expect(el.querySelector('.history-transitions-section')).toBeNull();
+
+      // When simulation preset is active, history fetch should not even be invoked
+      fetchSpy.mockClear();
+      fixture.componentRef.setInput('currentSimulation', 'solar-flare');
+      fixture.detectChanges();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
     });
   });
 

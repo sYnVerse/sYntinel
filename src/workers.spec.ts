@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import worker, { type Env, type OutageDto } from './workers';
+import type { D1Database, D1PreparedStatement, D1Result } from './history';
+import type { ServiceHistoryResponseDto } from './app/history.models';
 
 declare global {
   interface ExecutionContext {
@@ -94,7 +96,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(res.headers.get('X-sYntinel-Mode')).toBe('simulated');
       expect(res.headers.get('X-sYntinel-Provider')).toBe('simulated');
       expect(res.headers.get('Access-Control-Expose-Headers')).toBe(
-        'X-sYntinel-Mode, X-sYntinel-Provider',
+        'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
       );
       expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://syntinel.example');
       expect(fetchSpy).toHaveBeenCalled();
@@ -519,6 +521,279 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       const publicRes = await worker.fetch(makeRequest('/api/outages'), env, dummyCtx);
       expect(publicRes.headers.get('X-sYntinel-Mode')).toBe('live');
       expect(publicRes.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
+    });
+  });
+
+  describe('/api/history and scheduled cron ingestion', () => {
+    function createMockWorkerD1() {
+      const snapshots: Array<{
+        id: number;
+        service_id: string;
+        service_name: string;
+        provider: string;
+        status: 'up' | 'degraded' | 'down';
+        latency_ms: number;
+        recorded_at: number;
+      }> = [];
+      const transitions: Array<{
+        id: number;
+        service_id: string;
+        service_name: string;
+        provider: string;
+        previous_status: 'up' | 'degraded' | 'down' | null;
+        next_status: 'up' | 'degraded' | 'down';
+        latency_ms: number;
+        summary: string;
+        transitioned_at: number;
+      }> = [];
+      let nextSnapshotId = 1;
+      let nextTransitionId = 1;
+
+      const exec = (query: string, params: unknown[]): D1Result<any> => {
+        const sql = query.replace(/\s+/g, ' ').trim();
+        if (sql.startsWith('SELECT s.service_id, s.status FROM status_snapshots s')) {
+          const latest = new Map<string, (typeof snapshots)[number]>();
+          for (const row of snapshots) {
+            const cur = latest.get(row.service_id);
+            if (!cur || row.recorded_at >= cur.recorded_at) {
+              latest.set(row.service_id, row);
+            }
+          }
+          return {
+            success: true,
+            results: Array.from(latest.values()).map((r) => ({
+              service_id: r.service_id,
+              status: r.status,
+            })),
+          };
+        }
+        if (sql.startsWith('INSERT INTO status_snapshots')) {
+          const [service_id, service_name, provider, status, latency_ms, recorded_at] = params as [
+            string,
+            string,
+            string,
+            'up' | 'degraded' | 'down',
+            number,
+            number,
+          ];
+          snapshots.push({
+            id: nextSnapshotId++,
+            service_id,
+            service_name,
+            provider,
+            status,
+            latency_ms,
+            recorded_at,
+          });
+          return { success: true, results: [] };
+        }
+        if (sql.startsWith('INSERT INTO status_transitions')) {
+          const [
+            service_id,
+            service_name,
+            provider,
+            previous_status,
+            next_status,
+            latency_ms,
+            summary,
+            transitioned_at,
+          ] = params as [
+            string,
+            string,
+            string,
+            'up' | 'degraded' | 'down' | null,
+            'up' | 'degraded' | 'down',
+            number,
+            string,
+            number,
+          ];
+          transitions.push({
+            id: nextTransitionId++,
+            service_id,
+            service_name,
+            provider,
+            previous_status,
+            next_status,
+            latency_ms,
+            summary,
+            transitioned_at,
+          });
+          return { success: true, results: [] };
+        }
+        if (sql.startsWith('DELETE FROM status_snapshots')) {
+          return { success: true, results: [] };
+        }
+        if (sql.startsWith('DELETE FROM status_transitions')) {
+          return { success: true, results: [] };
+        }
+        if (sql.includes('FROM status_snapshots WHERE service_id = ?')) {
+          const [serviceId, startMs, endMs] = params as [string, number, number];
+          return {
+            success: true,
+            results: snapshots.filter(
+              (r) => r.service_id === serviceId && r.recorded_at >= startMs && r.recorded_at <= endMs,
+            ),
+          };
+        }
+        if (sql.includes('FROM status_snapshots WHERE recorded_at >= ?')) {
+          const [startMs, endMs] = params as [number, number];
+          return {
+            success: true,
+            results: snapshots.filter((r) => r.recorded_at >= startMs && r.recorded_at <= endMs),
+          };
+        }
+        if (sql.includes('FROM status_transitions WHERE service_id = ?')) {
+          const [serviceId, startMs, endMs, limit] = params as [string, number, number, number];
+          return {
+            success: true,
+            results: transitions
+              .filter(
+                (r) =>
+                  r.service_id === serviceId &&
+                  r.transitioned_at >= startMs &&
+                  r.transitioned_at <= endMs,
+              )
+              .slice(0, limit),
+          };
+        }
+        if (sql.includes('FROM status_transitions WHERE transitioned_at >= ?')) {
+          const [startMs, endMs, limit] = params as [number, number, number];
+          return {
+            success: true,
+            results: transitions
+              .filter((r) => r.transitioned_at >= startMs && r.transitioned_at <= endMs)
+              .slice(0, limit),
+          };
+        }
+        return { success: true, results: [] };
+      };
+
+      const makeStmt = (query: string, params: unknown[] = []): D1PreparedStatement => ({
+        bind: (...values: unknown[]) => makeStmt(query, values),
+        all: async <T = Record<string, unknown>>() => exec(query, params) as D1Result<T>,
+        first: async <T = Record<string, unknown>>() =>
+          ((exec(query, params).results[0] ?? null) as T | null),
+        run: async () => exec(query, params),
+      });
+
+      const db: D1Database = {
+        prepare: (query: string) => makeStmt(query),
+        batch: async <T = Record<string, unknown>>(statements: D1PreparedStatement[]) => {
+          const out: D1Result<T>[] = [];
+          for (const stmt of statements) {
+            out.push((await stmt.run()) as D1Result<T>);
+          }
+          return out;
+        },
+      };
+
+      return { db, snapshots, transitions };
+    }
+
+    it('returns simulated mode and headers for /api/history when env.DB is unbound', async () => {
+      const res = await worker.fetch(makeRequest('/api/history?service=github&hours=24'), {}, dummyCtx);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=60');
+      expect(res.headers.get('X-sYntinel-History-Mode')).toBe('simulated');
+      expect(res.headers.get('Access-Control-Expose-Headers')).toContain('X-sYntinel-History-Mode');
+
+      const body = (await res.json()) as ServiceHistoryResponseDto;
+      expect(body.mode).toBe('simulated');
+      expect(body.serviceId).toBe('github');
+      expect(body.hours).toBe(24);
+      expect(body.totalSamples).toBe(0);
+      expect(body.buckets).toEqual([]);
+    });
+
+    it('returns simulated mode for /api/history when simulate query param is active even with env.DB bound', async () => {
+      const mock = createMockWorkerD1();
+      const res = await worker.fetch(
+        makeRequest('/api/history?simulate=solar-flare&service=pingdom-101'),
+        { DB: mock.db },
+        dummyCtx,
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-sYntinel-History-Mode')).toBe('simulated');
+      const body = (await res.json()) as ServiceHistoryResponseDto;
+      expect(body.mode).toBe('simulated');
+    });
+
+    it('skips scheduled ingestion cleanly when env.DB is unbound', async () => {
+      await worker.scheduled(
+        { scheduledTime: Date.now(), cron: '*/5 * * * *' },
+        {},
+        dummyCtx,
+      );
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('D1 DB binding is not configured'),
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('persists live snapshots in scheduled() and serves bucketed live history from /api/history', async () => {
+      const mock = createMockWorkerD1();
+      const now = Date.now();
+      fetchSpy.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            checks: [
+              {
+                id: 501,
+                name: 'GitHub API',
+                status: 'down',
+                hostname: 'api.github.com',
+                lastresponsetime: 3800,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+      await worker.scheduled(
+        { scheduledTime: now, cron: '*/5 * * * *' },
+        { DB: mock.db, PINGDOM_API_KEY: 'pingdom-key' },
+        dummyCtx,
+      );
+
+      expect(mock.snapshots.length).toBe(1);
+      expect(mock.snapshots[0].service_id).toBe('pingdom-501');
+      expect(mock.snapshots[0].provider).toBe('pingdom');
+      expect(mock.transitions.length).toBe(1);
+
+      const res = await worker.fetch(
+        makeRequest('/api/history?service=pingdom-501&hours=24'),
+        { DB: mock.db },
+        dummyCtx,
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-sYntinel-History-Mode')).toBe('live');
+
+      const body = (await res.json()) as ServiceHistoryResponseDto;
+      expect(body.mode).toBe('live');
+      expect(body.provider).toBe('pingdom');
+      expect(body.totalSamples).toBe(1);
+      expect(body.buckets.length).toBe(30);
+      expect(body.uptimePercent).toBe(0);
+      expect(body.transitions.length).toBe(1);
+    });
+
+    it('falls back to simulated mode on /api/history when D1 throws an error', async () => {
+      const failingDb: D1Database = {
+        prepare: () => {
+          throw new Error('no such table: status_snapshots');
+        },
+        batch: async () => [],
+      };
+
+      const res = await worker.fetch(
+        makeRequest('/api/history?service=github'),
+        { DB: failingDb },
+        dummyCtx,
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-sYntinel-History-Mode')).toBe('simulated');
+      expect(consoleErrorSpy).toHaveBeenCalled();
     });
   });
 });

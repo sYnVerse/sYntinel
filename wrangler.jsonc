@@ -14,6 +14,21 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  // Persisted 24h uptime & latency history (Cloudflare D1):
+  // Provision once with `npx wrangler d1 create syntinel-history`, then uncomment
+  // and replace database_id with the generated ID before deploying with history enabled.
+  // Keeping this commented allows local dev and preview builds to succeed before provisioning.
+  // "d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "syntinel-history",
+  //     "database_id": "<your-d1-database-id>",
+  //     "migrations_dir": "migrations"
+  //   }
+  // ],
   "compatibility_flags": [
     "nodejs_compat"
   ]

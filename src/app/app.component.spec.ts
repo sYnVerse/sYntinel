@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppComponent } from './app.component';
+import { HistoryService } from './history.service';
 import { GLOBE_NETWORK_LAYERS_STORAGE_KEY } from './globe-view/network-layers';
 import type { GlobeOutagePoint } from './outage.models';
 
@@ -270,6 +271,72 @@ describe('AppComponent', () => {
     expect(el.querySelector('.focus-dashboard-status-tag')?.textContent?.trim()).toBe('DOWN');
     expect(el.querySelector('.metric-value')?.textContent?.trim()).toBe('6,230 ms');
     expect(el.querySelector('.log-msg')?.textContent?.trim()).toBe('Carrier signal lost.');
+    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
+      'SIMULATED HISTORY',
+    );
+  });
+
+  it('renders live persisted latencySeries and transitions in Focus mode when available', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+    const fetchSpy = vi.spyOn(historyService, 'fetchHistory').mockResolvedValue({
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: null,
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 97.5,
+      totalSamples: 40,
+      buckets: [],
+      latencySeries: [
+        { timestamp: baseMs - 600_000, latencyMs: 60, status: 'up' },
+        { timestamp: baseMs - 300_000, latencyMs: 1200, status: 'degraded' },
+        { timestamp: baseMs, latencyMs: 3600, status: 'down' },
+      ],
+      transitions: [
+        {
+          id: 7,
+          serviceId: 'statuspage-github',
+          serviceName: 'GitHub',
+          provider: 'public-feeds',
+          previousStatus: 'up',
+          nextStatus: 'down',
+          latencyMs: 3600,
+          summary: 'Git Operations outage.',
+          transitionedAt: baseMs,
+        },
+      ],
+    });
+
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.apiMode = 'live';
+    component.apiProvider = 'public-feeds';
+    component.currentSimulation = 'none';
+    component.selectedOutage = null;
+    component.onOutagesCatalog({
+      outages: [],
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+    fixture.detectChanges();
+
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceId: null, hours: 24 }),
+    );
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
+      'LIVE 24H HISTORY',
+    );
+    expect(el.querySelectorAll('.bar-sim').length).toBe(3);
+    expect(el.querySelector('.bar-sim')?.getAttribute('data-bar-status')).toBe('up');
+    expect(el.querySelectorAll('.bar-sim')[2]?.getAttribute('data-bar-status')).toBe('down');
+    expect(el.querySelector('.log-msg')?.textContent).toContain('Git Operations outage.');
   });
 
   it('opens Layers popover, toggles switches, persists to localStorage, and dismisses on Escape', () => {

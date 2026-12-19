@@ -1,5 +1,6 @@
 import {
   AfterViewInit,
+  ChangeDetectorRef,
   Component,
   ElementRef,
   EventEmitter,
@@ -15,6 +16,16 @@ import {
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import type { GlobeOutagePoint } from '../outage.models';
+import type {
+  ServiceHistoryResponseDto,
+  StatusTransitionDto,
+  UptimeBucketStatus,
+} from '../history.models';
+import {
+  HistoryService,
+  formatBucketTooltip,
+  formatUtcTime,
+} from '../history.service';
 
 @Component({
   selector: 'app-outage-sidebar',
@@ -26,8 +37,15 @@ import type { GlobeOutagePoint } from '../outage.models';
 export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges, OnDestroy {
   private static readonly slideMs = 380;
   private static readonly mobileSidebarMaxCssPx = 768;
+  private static readonly simulatedCellCount = 30;
 
   private readonly ngZone = inject(NgZone);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly historyService = inject(HistoryService);
+
+  serviceHistory: ServiceHistoryResponseDto | null = null;
+  private historyAbortController: AbortController | null = null;
+  private historyRequestSeq = 0;
 
   @Input() outage: GlobeOutagePoint | null = null;
   @Input() allOutages: GlobeOutagePoint[] = [];
@@ -142,10 +160,120 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     queueMicrotask(() => this.emitLayoutWidth());
   }
 
+  get hasLiveHistory(): boolean {
+    return (
+      this.currentSimulation === 'none' &&
+      this.apiMode === 'live' &&
+      this.serviceHistory?.mode === 'live' &&
+      this.serviceHistory.totalSamples > 0
+    );
+  }
+
+  get timelineHeaderLabel(): string {
+    return this.hasLiveHistory ? 'Live 24h Uptime Log' : 'Simulated 24h Uptime Log';
+  }
+
+  get timelineSummaryLabel(): string {
+    if (this.hasLiveHistory) {
+      const pct = this.serviceHistory?.uptimePercent;
+      if (pct !== null && pct !== undefined) {
+        const formatted = Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
+        return `${formatted}% Uptime`;
+      }
+      return 'Persisted History';
+    }
+    const status = this.outage?.status;
+    if (status === 'down') return 'Critical Failure';
+    if (status === 'degraded') return 'Degraded Performance';
+    return '100% Operational';
+  }
+
+  get timelineSummaryColor(): string {
+    if (this.hasLiveHistory) {
+      const pct = this.serviceHistory?.uptimePercent;
+      if (pct !== null && pct !== undefined) {
+        if (pct < 95) return '#EF4444';
+        if (pct < 99.5) return '#F59E0B';
+      }
+      return '#10B981';
+    }
+    const status = this.outage?.status;
+    if (status === 'down') return '#EF4444';
+    if (status === 'degraded') return '#F59E0B';
+    return '#10B981';
+  }
+
+  get timelineCells(): Array<{ status: UptimeBucketStatus; title: string }> {
+    if (this.hasLiveHistory && this.serviceHistory && this.serviceHistory.buckets.length > 0) {
+      return this.serviceHistory.buckets.map((bucket) => ({
+        status: bucket.status,
+        title: formatBucketTooltip(bucket),
+      }));
+    }
+
+    const status = this.outage?.status ?? 'up';
+    return Array.from({ length: OutageSidebarComponent.simulatedCellCount }, (_, index) => {
+      const cellStatus: UptimeBucketStatus =
+        status === 'down'
+          ? index > 25
+            ? 'down'
+            : 'up'
+          : status === 'degraded'
+            ? index > 22
+              ? 'degraded'
+              : 'up'
+            : 'up';
+      return {
+        status: cellStatus,
+        title: `Simulated 24h window · ${cellStatus.toUpperCase()}`,
+      };
+    });
+  }
+
+  get liveTransitions(): StatusTransitionDto[] {
+    return this.hasLiveHistory && this.serviceHistory ? this.serviceHistory.transitions : [];
+  }
+
+  formatTransitionTime(epochMs: number): string {
+    return formatUtcTime(epochMs);
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['outage']) {
       queueMicrotask(() => this.emitLayoutWidth());
     }
+    if (changes['outage'] || changes['currentSimulation'] || changes['apiMode']) {
+      this.refreshServiceHistory();
+    }
+  }
+
+  private refreshServiceHistory(): void {
+    const seq = ++this.historyRequestSeq;
+    this.historyAbortController?.abort();
+    this.historyAbortController = null;
+
+    if (!this.outage?.id || this.currentSimulation !== 'none' || this.apiMode !== 'live') {
+      this.serviceHistory = null;
+      return;
+    }
+
+    const controller = new AbortController();
+    this.historyAbortController = controller;
+    const targetServiceId = this.outage.id;
+
+    void this.historyService
+      .fetchHistory({ serviceId: targetServiceId, hours: 24, signal: controller.signal })
+      .then((history) => {
+        if (seq !== this.historyRequestSeq || controller.signal.aborted) {
+          return;
+        }
+        if (history && history.mode === 'live' && history.totalSamples > 0) {
+          this.serviceHistory = history;
+        } else {
+          this.serviceHistory = null;
+        }
+        this.cdr.markForCheck();
+      });
   }
 
   toggleOutageSearchSection(): void {
@@ -182,6 +310,8 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
   }
 
   ngOnDestroy(): void {
+    this.historyAbortController?.abort();
+    this.historyAbortController = null;
     this.teardownMobileSidebarLayoutListener();
     window.removeEventListener('mousemove', this.onResizeMouseMove);
     window.removeEventListener('mouseup', this.onResizeMouseUp);

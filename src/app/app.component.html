@@ -113,6 +113,13 @@
                 <span class="focus-dashboard-title">{{ selectedOutage ? selectedOutage.title : 'Global Network Systems' }}</span>
                 <span class="focus-dashboard-subtitle" [attr.data-platform]="selectedOutage ? selectedOutage.platform : appMode">
                   {{ selectedOutage ? (selectedOutage.platform === 'simulated' ? 'SIMULATED DATA' : selectedOutage.platform.toUpperCase() + ' API') : (appMode === 'simulated' ? 'SIMULATION MODE' : 'LIVE FEED') }}
+                  ·
+                  <span
+                    class="focus-history-mode-badge"
+                    [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
+                  >
+                    {{ hasFocusLiveHistory ? 'LIVE 24H HISTORY' : 'SIMULATED HISTORY' }}
+                  </span>
                 </span>
               </div>
             </div>
@@ -125,13 +132,26 @@
           <div class="focus-dashboard-main">
             <!-- Large Latency Indicator -->
             <div class="focus-dashboard-metric-card">
-              <span class="metric-label">Latency / Response Time</span>
+              <div class="metric-label-row">
+                <span class="metric-label">Latency / Response Time</span>
+                <span
+                  class="focus-card-mode-tag"
+                  [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
+                >
+                  {{ hasFocusLiveHistory ? 'Live' : 'Simulated' }}
+                </span>
+              </div>
               <span class="metric-value" [style.color]="selectedOutage?.status === 'down' ? '#EF4444' : selectedOutage?.status === 'degraded' ? '#F59E0B' : '#10B981'">
                 {{ selectedOutage ? (selectedOutage.latencyMs | number) + ' ms' : '48 ms' }}
               </span>
-              <div class="metric-chart-sim">
-                @for (h of [35, 42, 68, 50, 41, 55, 70, 60, 48, 52, 67, 85, 90, 72, 80]; track $index) {
-                  <div class="bar-sim" [style.height.%]="selectedOutage ? (selectedOutage.status === 'down' ? h : selectedOutage.status === 'degraded' ? h * 0.5 : h * 0.15) : h * 0.1"></div>
+              <div class="metric-chart-sim" [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'">
+                @for (bar of focusLatencyBars; track $index) {
+                  <div
+                    class="bar-sim"
+                    [attr.data-bar-status]="bar.status"
+                    [attr.title]="bar.title"
+                    [style.height.%]="bar.heightPercent"
+                  ></div>
                 }
               </div>
             </div>
@@ -148,26 +168,24 @@
 
             <!-- Real-Time Log Feed -->
             <div class="focus-dashboard-logs-card">
-              <span class="metric-label">Incident Log Feed</span>
+              <div class="metric-label-row">
+                <span class="metric-label">Incident Log Feed</span>
+                <span
+                  class="focus-card-mode-tag"
+                  [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
+                >
+                  {{ hasFocusLiveHistory ? 'Live' : 'Simulated' }}
+                </span>
+              </div>
               <div class="log-lines">
-                <div class="log-line">
-                  <span class="log-time">[UTC 18:54:12]</span>
-                  <span class="log-msg" [style.color]="selectedOutage?.status === 'down' ? '#EF4444' : selectedOutage?.status === 'degraded' ? '#F59E0B' : '#10B981'">
-                    {{ selectedOutage ? selectedOutage.description : 'Uptime check passed from London' }}
-                  </span>
-                </div>
-                <div class="log-line">
-                  <span class="log-time">[UTC 18:52:45]</span>
-                  <span class="log-msg" [style.color]="selectedOutage?.status === 'down' ? '#EF4444' : '#10B981'">
-                    {{ selectedOutage ? 'HTTP GET ping threshold verify successful' : 'Uptime check passed from Tokyo' }}
-                  </span>
-                </div>
-                <div class="log-line">
-                  <span class="log-time">[UTC 18:50:02]</span>
-                  <span class="log-msg" [style.color]="selectedOutage ? '#F59E0B' : '#10B981'">
-                    {{ selectedOutage ? 'Monitoring probe initialized' : 'Uptime check passed from Silicon Valley' }}
-                  </span>
-                </div>
+                @for (entry of focusLogEntries; track $index) {
+                  <div class="log-line">
+                    <span class="log-time">[UTC {{ entry.time }}]</span>
+                    <span class="log-msg" [style.color]="entry.color">
+                      {{ entry.message }}
+                    </span>
+                  </div>
+                }
               </div>
             </div>
           </div>
