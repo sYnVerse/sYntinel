@@ -176,6 +176,7 @@ export interface MockOutagesOptions {
   provider?: string;
   status?: number;
   handler?: (simulate: string, route: Route) => Promise<void> | void;
+  historyHandler?: (service: string | null, hours: number, route: Route) => Promise<void> | void;
 }
 
 export async function mockExternalDependencies(page: Page): Promise<void> {
@@ -236,7 +237,46 @@ export async function mockOutagesApi(page: Page, options: MockOutagesOptions = {
   });
 }
 
+export async function mockHistoryApi(
+  page: Page,
+  historyHandler?: (service: string | null, hours: number, route: Route) => Promise<void> | void,
+): Promise<void> {
+  await page.route('**/api/history**', async (route) => {
+    const reqUrl = new URL(route.request().url());
+    const service = reqUrl.searchParams.get('service');
+    const hours = Number(reqUrl.searchParams.get('hours') || '24');
+
+    if (historyHandler) {
+      await historyHandler(service, hours, route);
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'X-sYntinel-History-Mode': 'simulated',
+        'Access-Control-Expose-Headers':
+          'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
+      },
+      body: JSON.stringify({
+        mode: 'simulated',
+        provider: 'simulated',
+        serviceId: service,
+        hours,
+        generatedAt: Date.now(),
+        uptimePercent: null,
+        totalSamples: 0,
+        buckets: [],
+        latencySeries: [],
+        transitions: [],
+      }),
+    });
+  });
+}
+
 export async function setupAppRoutes(page: Page, options: MockOutagesOptions = {}): Promise<void> {
   await mockExternalDependencies(page);
   await mockOutagesApi(page, options);
+  await mockHistoryApi(page, options.historyHandler);
 }

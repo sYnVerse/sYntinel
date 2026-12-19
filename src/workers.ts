@@ -5,17 +5,32 @@ import {
 } from './geolocation';
 import { getLogoForName, getThumbnailUrl, statusToColor } from './providers/icons';
 import { fetchPublicFeeds } from './providers/public-feeds';
+import {
+  clampHistoryHours,
+  createSimulatedHistoryResponse,
+  queryServiceHistory,
+  recordOutageSnapshots,
+  type D1Database,
+} from './history';
+import type { ServiceHistoryResponseDto } from './app/history.models';
 
 export type { OutageDto } from './app/outage.models';
 
 const PUBLIC_FEEDS_CACHE_URL = 'https://syntinel.internal/api/outages/public-feeds';
 const PUBLIC_FEEDS_CACHE_TTL_SECONDS = 60;
+const HISTORY_CACHE_TTL_SECONDS = 60;
+
+export interface ScheduledController {
+  readonly scheduledTime: number;
+  readonly cron: string;
+}
 
 export interface Env {
   PINGDOM_API_KEY?: string;
   PINGDOM_API_TOKEN?: string;
   STATUSGATOR_API_KEY?: string;
   STATUSGATOR_API_TOKEN?: string;
+  DB?: D1Database;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
   };
@@ -71,12 +86,51 @@ export default {
       return addCorsHeaders(response, origin);
     }
 
+    if (url.pathname === '/api/history' && request.method === 'GET') {
+      const response = await handleGetHistory(env, url);
+      return addCorsHeaders(response, origin);
+    }
+
     // Serve static assets
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
 
     return new Response('Not Found', { status: 404 });
+  },
+
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    if (!env.DB) {
+      console.warn('Scheduled history ingestion skipped: D1 DB binding is not configured.');
+      return;
+    }
+
+    const db = env.DB;
+    const ingestionTask = (async () => {
+      try {
+        const result = await fetchLiveOutagesForIngestion(env);
+        if (!result || result.outages.length === 0) {
+          console.warn('Scheduled history ingestion skipped: no live outages returned.');
+          return;
+        }
+        const nowMs =
+          typeof controller?.scheduledTime === 'number' && Number.isFinite(controller.scheduledTime)
+            ? controller.scheduledTime
+            : Date.now();
+        await recordOutageSnapshots(db, result.outages, result.provider, nowMs);
+      } catch (err) {
+        console.error('Scheduled history ingestion failed:', err);
+      }
+    })();
+
+    if (typeof ctx?.waitUntil === 'function') {
+      ctx.waitUntil(ingestionTask);
+    }
+    await ingestionTask;
   },
 };
 
@@ -85,7 +139,10 @@ function addCorsHeaders(response: Response, origin: string): Response {
   headers.set('Access-Control-Allow-Origin', origin);
   headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  headers.set('Access-Control-Expose-Headers', 'X-sYntinel-Mode, X-sYntinel-Provider');
+  headers.set(
+    'Access-Control-Expose-Headers',
+    'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
+  );
   
   return new Response(response.body, {
     status: response.status,
@@ -156,6 +213,72 @@ function buildJsonResponse(
       'X-sYntinel-Provider': provider,
     },
   });
+}
+
+function buildHistoryJsonResponse(payload: ServiceHistoryResponseDto): Response {
+  return new Response(JSON.stringify(payload), {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': `public, max-age=${HISTORY_CACHE_TTL_SECONDS}`,
+      'X-sYntinel-History-Mode': payload.mode,
+    },
+  });
+}
+
+async function fetchLiveOutagesForIngestion(
+  env: Env,
+): Promise<{ outages: OutageDto[]; provider: string } | null> {
+  const credentials = resolveMonitoringCredentials(env);
+  if (credentials.pingdom) {
+    try {
+      const outages = await fetchPingdomOutages(credentials.pingdom);
+      return { outages, provider: 'pingdom' };
+    } catch (err) {
+      console.error('Failed to fetch Pingdom outages for history ingestion, falling back:', err);
+    }
+  }
+  if (credentials.statusGator) {
+    try {
+      const outages = await fetchStatusGatorOutages(credentials.statusGator);
+      return { outages, provider: 'statusgator' };
+    } catch (err) {
+      console.error(
+        'Failed to fetch StatusGator outages for history ingestion, falling back to public feeds:',
+        err,
+      );
+    }
+  }
+  try {
+    const outages = await fetchPublicFeeds();
+    return { outages, provider: 'public-feeds' };
+  } catch (err) {
+    console.error('Failed to fetch public feeds for history ingestion:', err);
+    return null;
+  }
+}
+
+async function handleGetHistory(env: Env, url: URL): Promise<Response> {
+  const simulateParam = url.searchParams.get('simulate') || 'none';
+  const serviceId = url.searchParams.get('service')?.trim() || null;
+  const rawHours = url.searchParams.get('hours');
+  const parsedHours = rawHours !== null && rawHours.trim() !== '' ? Number(rawHours) : undefined;
+  const hours = clampHistoryHours(parsedHours);
+
+  if (simulateParam !== 'none' || !env.DB) {
+    return buildHistoryJsonResponse(
+      createSimulatedHistoryResponse({ serviceId, hours }),
+    );
+  }
+
+  try {
+    const history = await queryServiceHistory(env.DB, { serviceId, hours });
+    return buildHistoryJsonResponse(history);
+  } catch (err) {
+    console.error('Failed to query service history from D1, falling back to simulated mode:', err);
+    return buildHistoryJsonResponse(
+      createSimulatedHistoryResponse({ serviceId, hours }),
+    );
+  }
 }
 
 async function handleGetOutages(

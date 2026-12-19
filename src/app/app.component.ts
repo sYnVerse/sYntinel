@@ -7,6 +7,7 @@ import {
   OnDestroy,
   OnInit,
   ViewChild,
+  inject,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { GlobeViewComponent } from './globe-view/globe-view.component';
@@ -16,6 +17,12 @@ import {
   saveGlobeNetworkLayers,
   type GlobeNetworkLayers,
 } from './globe-view/network-layers';
+import type { ServiceHistoryResponseDto, ServiceStatus } from './history.models';
+import {
+  HistoryService,
+  formatUtcShortTime,
+  formatUtcTime,
+} from './history.service';
 import type { GlobeOutagePoint } from './outage.models';
 import { OutageSidebarComponent } from './outage-sidebar/outage-sidebar.component';
 
@@ -42,8 +49,17 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild(OutageSidebarComponent) private outageSidebar?: OutageSidebarComponent;
   @ViewChild('layersControl') private layersControlRef?: ElementRef<HTMLElement>;
 
+  private static readonly simulatedFocusBars: readonly number[] = [
+    35, 42, 68, 50, 41, 55, 70, 60, 48, 52, 67, 85, 90, 72, 80,
+  ];
+
+  private readonly historyService = inject(HistoryService);
   private focusTransitionClearId: ReturnType<typeof setTimeout> | null = null;
   private portableUiMql: MediaQueryList | null = null;
+  private focusHistoryAbortController: AbortController | null = null;
+  private focusHistoryRequestSeq = 0;
+
+  focusHistory: ServiceHistoryResponseDto | null = null;
 
   networkLayers: GlobeNetworkLayers = loadGlobeNetworkLayers();
   layersMenuOpen = false;
@@ -128,7 +144,150 @@ export class AppComponent implements OnInit, OnDestroy {
     return `Connected to live ${this.modeLabel} API. Displaying real-time outages.`;
   }
 
+  get hasFocusLiveHistory(): boolean {
+    return (
+      this.focusMode &&
+      this.currentSimulation === 'none' &&
+      this.apiMode === 'live' &&
+      this.focusHistory?.mode === 'live' &&
+      this.focusHistory.totalSamples > 0 &&
+      this.focusHistory.serviceId === (this.selectedOutage?.id ?? null)
+    );
+  }
+
+  get focusLatencyBars(): Array<{ heightPercent: number; status: ServiceStatus; title: string }> {
+    if (this.hasFocusLiveHistory && this.focusHistory && this.focusHistory.latencySeries.length > 0) {
+      const series = this.focusHistory.latencySeries;
+      const maxLatency = Math.max(1, ...series.map((p) => p.latencyMs));
+      return series.map((point) => ({
+        heightPercent: Math.max(8, Math.round((point.latencyMs / maxLatency) * 100)),
+        status: point.status,
+        title: `${formatUtcShortTime(point.timestamp)} UTC · ${point.latencyMs.toLocaleString()} ms · ${point.status.toUpperCase()}`,
+      }));
+    }
+
+    const status: ServiceStatus = this.selectedOutage?.status ?? 'up';
+    const scale = this.selectedOutage
+      ? status === 'down'
+        ? 1
+        : status === 'degraded'
+          ? 0.5
+          : 0.15
+      : 0.1;
+    return AppComponent.simulatedFocusBars.map((height) => ({
+      heightPercent: height * scale,
+      status,
+      title: 'Simulated latency profile',
+    }));
+  }
+
+  get focusLogEntries(): Array<{ time: string; message: string; color: string }> {
+    if (this.hasFocusLiveHistory && this.focusHistory) {
+      const transitions = this.focusHistory.transitions.slice(0, 5);
+      if (transitions.length === 0) {
+        return [
+          {
+            time: formatUtcTime(this.focusHistory.generatedAt),
+            message: 'No state changes recorded in the last 24 hours.',
+            color: '#10B981',
+          },
+        ];
+      }
+      return transitions.map((t) => {
+        const flow = `${t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT'} → ${t.nextStatus.toUpperCase()}`;
+        const prefix = this.selectedOutage ? `${flow}` : `${t.serviceName} (${flow})`;
+        return {
+          time: formatUtcTime(t.transitionedAt),
+          message: `${prefix} · ${t.latencyMs.toLocaleString()} ms — ${t.summary}`,
+          color:
+            t.nextStatus === 'down'
+              ? '#EF4444'
+              : t.nextStatus === 'degraded'
+                ? '#F59E0B'
+                : '#10B981',
+        };
+      });
+    }
+
+    if (this.selectedOutage) {
+      return [
+        {
+          time: '18:54:12',
+          message: this.selectedOutage.description,
+          color:
+            this.selectedOutage.status === 'down'
+              ? '#EF4444'
+              : this.selectedOutage.status === 'degraded'
+                ? '#F59E0B'
+                : '#10B981',
+        },
+        {
+          time: '18:52:45',
+          message: 'Simulated probe response check recorded',
+          color: this.selectedOutage.status === 'down' ? '#EF4444' : '#10B981',
+        },
+        {
+          time: '18:50:02',
+          message: 'Simulated monitoring view initialized',
+          color: '#F59E0B',
+        },
+      ];
+    }
+
+    return [
+      {
+        time: '18:54:12',
+        message: 'Simulated uptime check passed from London',
+        color: '#10B981',
+      },
+      {
+        time: '18:52:45',
+        message: 'Simulated uptime check passed from Tokyo',
+        color: '#10B981',
+      },
+      {
+        time: '18:50:02',
+        message: 'Simulated uptime check passed from Silicon Valley',
+        color: '#10B981',
+      },
+    ];
+  }
+
+  private refreshFocusHistory(): void {
+    const seq = ++this.focusHistoryRequestSeq;
+    this.focusHistoryAbortController?.abort();
+    this.focusHistoryAbortController = null;
+
+    if (!this.focusMode || this.currentSimulation !== 'none' || this.apiMode !== 'live') {
+      this.focusHistory = null;
+      return;
+    }
+
+    const controller = new AbortController();
+    this.focusHistoryAbortController = controller;
+    const serviceId = this.selectedOutage?.id ?? null;
+    if (this.focusHistory && this.focusHistory.serviceId !== serviceId) {
+      this.focusHistory = null;
+    }
+
+    void this.historyService
+      .fetchHistory({ serviceId, hours: 24, signal: controller.signal })
+      .then((history) => {
+        if (seq !== this.focusHistoryRequestSeq || controller.signal.aborted) {
+          return;
+        }
+        if (history && history.mode === 'live' && history.totalSamples > 0) {
+          this.focusHistory = history;
+        } else {
+          this.focusHistory = null;
+        }
+        this.cdr.markForCheck();
+      });
+  }
+
   ngOnDestroy(): void {
+    this.focusHistoryAbortController?.abort();
+    this.focusHistoryAbortController = null;
     if (this.focusTransitionClearId !== null) {
       clearTimeout(this.focusTransitionClearId);
       this.focusTransitionClearId = null;
@@ -193,8 +352,12 @@ export class AppComponent implements OnInit, OnDestroy {
         if (this.selectedOutage) {
           this.sidebarInsetPx = 0;
         }
-      } else if (this.sidebarOpen) {
-        this.sidebarInsetPx = 640;
+        this.refreshFocusHistory();
+      } else {
+        this.refreshFocusHistory();
+        if (this.sidebarOpen) {
+          this.sidebarInsetPx = 640;
+        }
       }
       this.syncUrlQueryParams();
       this.cdr.detectChanges();
@@ -275,13 +438,18 @@ export class AppComponent implements OnInit, OnDestroy {
     this.dataLoaded = true;
     
     // Maintain selection reference if outages list refreshes
+    let fallbackSelected = false;
     if (this.selectedOutage) {
       const match = event.outages.find(o => o.markerId === this.selectedOutage?.markerId);
       if (match) {
         this.selectedOutage = match;
       }
     } else if (this.focusMode) {
-      this.applyFocusFallbackOutageIfNeeded();
+      fallbackSelected = this.applyFocusFallbackOutageIfNeeded();
+    }
+
+    if (this.focusMode && !fallbackSelected) {
+      this.refreshFocusHistory();
     }
   }
 
@@ -302,6 +470,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (this.selectedOutage) {
         this.sidebarInsetPx = 0;
       }
+      this.refreshFocusHistory();
     }
   }
 
@@ -313,10 +482,16 @@ export class AppComponent implements OnInit, OnDestroy {
     this.sidebarInsetPx =
       this.focusMode && this.selectedOutage ? 0 : 640;
     this.syncUrlQueryParams();
+    if (this.focusMode) {
+      this.refreshFocusHistory();
+    }
   }
 
   onSimulationChange(disasterType: string): void {
     this.currentSimulation = disasterType;
+    if (this.focusMode) {
+      this.refreshFocusHistory();
+    }
   }
 
   onSidebarClosing(): void {
@@ -329,6 +504,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.sidebarExplicitOpen = false;
     this.panelCloseAnimationStarted = false;
     this.syncUrlQueryParams();
+    if (this.focusMode) {
+      this.refreshFocusHistory();
+    }
   }
 
   onSidebarLayoutWidth(px: number): void {
@@ -337,9 +515,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
 
 
-  private applyFocusFallbackOutageIfNeeded(): void {
+  private applyFocusFallbackOutageIfNeeded(): boolean {
     if (this.selectedOutage || this.allOutages.length === 0) {
-      return;
+      return false;
     }
     for (const key of FOCUS_FALLBACK_OUTAGE_KEYS) {
       const want = key.toLowerCase();
@@ -348,9 +526,10 @@ export class AppComponent implements OnInit, OnDestroy {
       );
       if (hit) {
         this.onOutageSelected(hit);
-        return;
+        return true;
       }
     }
+    return false;
   }
 
   private syncUrlQueryParams(): void {

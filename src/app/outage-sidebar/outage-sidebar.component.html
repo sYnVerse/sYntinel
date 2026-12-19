@@ -42,19 +42,30 @@
             </div>
           </div>
 
-          <!-- Uptime Timeline Grid (24h simulated log blocks) -->
+          <!-- Uptime Timeline Grid (live D1 history or simulated fallback) -->
           <div class="monitor-timeline-section">
             <div class="timeline-header">
-              <span>Simulated 24h Uptime Log</span>
-              <span [style.color]="outage.status === 'down' ? '#EF4444' : outage.status === 'degraded' ? '#F59E0B' : '#10B981'">
-                {{ outage.status === 'down' ? 'Critical Failure' : outage.status === 'degraded' ? 'Degraded Performance' : '100% Operational' }}
+              <span class="timeline-header-title">
+                <span>{{ timelineHeaderLabel }}</span>
+                <span
+                  class="history-mode-badge"
+                  [attr.data-history-mode]="hasLiveHistory ? 'live' : 'simulated'"
+                >
+                  {{ hasLiveHistory ? 'Live' : 'Simulated' }}
+                </span>
+              </span>
+              <span class="timeline-header-summary" [style.color]="timelineSummaryColor">
+                {{ timelineSummaryLabel }}
               </span>
             </div>
             <div class="timeline-grid">
               <!-- Render 30 timeline cells -->
-              @for (cell of [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]; track $index) {
-                <div class="timeline-cell" 
-                     [attr.data-cell-status]="outage.status === 'down' ? ($index > 25 ? 'down' : 'up') : outage.status === 'degraded' ? ($index > 22 ? 'degraded' : 'up') : 'up'"></div>
+              @for (cell of timelineCells; track $index) {
+                <div
+                  class="timeline-cell"
+                  [attr.data-cell-status]="cell.status"
+                  [attr.title]="cell.title"
+                ></div>
               }
             </div>
             <div class="timeline-footer">
@@ -95,6 +106,36 @@
           >
         </div>
         <p class="desc">{{ outage.description }}</p>
+
+        @if (hasLiveHistory) {
+          <div class="history-transitions-section" aria-label="Recent state transitions">
+            <div class="section-title">Recent State Transitions</div>
+            @if (liveTransitions.length > 0) {
+              <ul class="history-transitions-list">
+                @for (t of liveTransitions; track t.id ?? $index) {
+                  <li class="history-transition-item">
+                    <div class="history-transition-meta">
+                      <span class="history-transition-time">[UTC {{ formatTransitionTime(t.transitionedAt) }}]</span>
+                      <span class="history-transition-flow">
+                        <span class="history-status-pill" [attr.data-status]="t.previousStatus ?? 'unknown'">
+                          {{ t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT' }}
+                        </span>
+                        <span aria-hidden="true">→</span>
+                        <span class="history-status-pill" [attr.data-status]="t.nextStatus">
+                          {{ t.nextStatus.toUpperCase() }}
+                        </span>
+                      </span>
+                      <span class="history-transition-latency">{{ t.latencyMs | number }} ms</span>
+                    </div>
+                    <p class="history-transition-summary">{{ t.summary }}</p>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="history-transitions-empty">No state changes recorded in the last 24 hours.</p>
+            }
+          </div>
+        }
       </div>
     } @else {
       <div class="stream-detail-empty" role="status">

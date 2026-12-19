@@ -14,6 +14,18 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  // Persisted 24h uptime & latency history (Cloudflare D1)
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "syntinel-history",
+      "database_id": "7482125a-a9c5-4bad-915a-26ac2cb35ef1",
+      "migrations_dir": "migrations"
+    }
+  ],
   "compatibility_flags": [
     "nodejs_compat"
   ]

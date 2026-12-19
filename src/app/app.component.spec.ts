@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppComponent } from './app.component';
+import { HistoryService } from './history.service';
 import { GLOBE_NETWORK_LAYERS_STORAGE_KEY } from './globe-view/network-layers';
 import type { GlobeOutagePoint } from './outage.models';
 
@@ -270,6 +271,209 @@ describe('AppComponent', () => {
     expect(el.querySelector('.focus-dashboard-status-tag')?.textContent?.trim()).toBe('DOWN');
     expect(el.querySelector('.metric-value')?.textContent?.trim()).toBe('6,230 ms');
     expect(el.querySelector('.log-msg')?.textContent?.trim()).toBe('Carrier signal lost.');
+    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
+      'SIMULATED HISTORY',
+    );
+  });
+
+  it('renders live persisted latencySeries and transitions in Focus mode when available', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+    const fetchSpy = vi.spyOn(historyService, 'fetchHistory').mockResolvedValue({
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: null,
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 97.5,
+      totalSamples: 40,
+      buckets: [],
+      latencySeries: [
+        { timestamp: baseMs - 600_000, latencyMs: 60, status: 'up' },
+        { timestamp: baseMs - 300_000, latencyMs: 1200, status: 'degraded' },
+        { timestamp: baseMs, latencyMs: 3600, status: 'down' },
+      ],
+      transitions: [
+        {
+          id: 7,
+          serviceId: 'statuspage-github',
+          serviceName: 'GitHub',
+          provider: 'public-feeds',
+          previousStatus: 'up',
+          nextStatus: 'down',
+          latencyMs: 3600,
+          summary: 'Git Operations outage.',
+          transitionedAt: baseMs,
+        },
+      ],
+    });
+
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.apiMode = 'live';
+    component.apiProvider = 'public-feeds';
+    component.currentSimulation = 'none';
+    component.selectedOutage = null;
+    component.onOutagesCatalog({
+      outages: [],
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+    fixture.detectChanges();
+
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceId: null, hours: 24 }),
+    );
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
+      'LIVE 24H HISTORY',
+    );
+    expect(el.querySelectorAll('.bar-sim').length).toBe(3);
+    expect(el.querySelector('.bar-sim')?.getAttribute('data-bar-status')).toBe('up');
+    expect(el.querySelectorAll('.bar-sim')[2]?.getAttribute('data-bar-status')).toBe('down');
+    expect(el.querySelector('.log-msg')?.textContent).toContain('Git Operations outage.');
+  });
+
+  it('clears stale Focus Mode history on service switch and fetches fallback outage history only once', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+
+    let resolveSecond!: (value: Awaited<ReturnType<HistoryService['fetchHistory']>>) => void;
+    const secondPromise = new Promise<Awaited<ReturnType<HistoryService['fetchHistory']>>>(
+      (resolve) => {
+        resolveSecond = resolve;
+      },
+    );
+
+    const fallbackOutage = makeOutage({
+      id: 'simulated-github',
+      title: 'GitHub',
+      status: 'up',
+      description: 'Operational.',
+    });
+    const otherOutage = makeOutage({
+      id: 'statuspage-slack',
+      title: 'Slack',
+      status: 'down',
+      description: 'Slack outage.',
+    });
+
+    const fetchSpy = vi
+      .spyOn(historyService, 'fetchHistory')
+      .mockResolvedValueOnce({
+        mode: 'live',
+        provider: 'public-feeds',
+        serviceId: 'simulated-github',
+        hours: 24,
+        generatedAt: baseMs,
+        uptimePercent: 98.0,
+        totalSamples: 20,
+        buckets: [],
+        latencySeries: [
+          { timestamp: baseMs - 600_000, latencyMs: 70, status: 'up' },
+          { timestamp: baseMs, latencyMs: 90, status: 'up' },
+        ],
+        transitions: [
+          {
+            id: 1,
+            serviceId: 'simulated-github',
+            serviceName: 'GitHub',
+            provider: 'public-feeds',
+            previousStatus: 'degraded',
+            nextStatus: 'up',
+            latencyMs: 90,
+            summary: 'GitHub recovered.',
+            transitionedAt: baseMs,
+          },
+        ],
+      })
+      .mockImplementationOnce(() => secondPromise);
+
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.currentSimulation = 'none';
+    component.selectedOutage = null;
+
+    // Applying fallback outage in onOutagesCatalog should fetch history exactly once (not twice)
+    component.onOutagesCatalog({
+      outages: [otherOutage, fallbackOutage],
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+    fixture.detectChanges();
+
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(component.selectedOutage).toBe(fallbackOutage);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceId: 'simulated-github', hours: 24 }),
+    );
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(component.hasFocusLiveHistory).toBe(true);
+    expect(el.querySelectorAll('.bar-sim').length).toBe(2);
+    expect(el.querySelector('.log-msg')?.textContent).toContain('GitHub recovered.');
+
+    // Switching to another service while its fetch is pending clears the previous service's history
+    component.onOutageSelected(otherOutage);
+    fixture.detectChanges();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serviceId: 'statuspage-slack', hours: 24 }),
+    );
+    expect(component.hasFocusLiveHistory).toBe(false);
+    expect(component.focusHistory).toBeNull();
+    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
+      'SIMULATED HISTORY',
+    );
+    expect(el.querySelectorAll('.bar-sim').length).toBe(15);
+    expect(el.textContent).not.toContain('GitHub recovered.');
+
+    resolveSecond({
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: 'statuspage-slack',
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 80.0,
+      totalSamples: 10,
+      buckets: [],
+      latencySeries: [
+        { timestamp: baseMs - 600_000, latencyMs: 1000, status: 'degraded' },
+        { timestamp: baseMs - 300_000, latencyMs: 2500, status: 'down' },
+        { timestamp: baseMs, latencyMs: 4000, status: 'down' },
+      ],
+      transitions: [
+        {
+          id: 2,
+          serviceId: 'statuspage-slack',
+          serviceName: 'Slack',
+          provider: 'public-feeds',
+          previousStatus: 'degraded',
+          nextStatus: 'down',
+          latencyMs: 4000,
+          summary: 'Slack outage confirmed.',
+          transitionedAt: baseMs,
+        },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(component.hasFocusLiveHistory).toBe(true);
+    expect(el.querySelectorAll('.bar-sim').length).toBe(3);
+    expect(el.querySelector('.log-msg')?.textContent).toContain('Slack outage confirmed.');
   });
 
   it('opens Layers popover, toggles switches, persists to localStorage, and dismisses on Escape', () => {
