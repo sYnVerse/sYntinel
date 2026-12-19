@@ -8,6 +8,7 @@ import { fetchPublicFeeds } from './providers/public-feeds';
 import {
   clampHistoryHours,
   createSimulatedHistoryResponse,
+  getLatestSnapshotTimestamp,
   queryServiceHistory,
   recordOutageSnapshots,
   type D1Database,
@@ -19,6 +20,10 @@ export type { OutageDto } from './app/outage.models';
 const PUBLIC_FEEDS_CACHE_URL = 'https://syntinel.internal/api/outages/public-feeds';
 const PUBLIC_FEEDS_CACHE_TTL_SECONDS = 60;
 const HISTORY_CACHE_TTL_SECONDS = 60;
+const WARM_SEED_CHECK_INTERVAL_MS = 60 * 1000;
+const WARM_SEED_MIN_AGE_MS = 5 * 60 * 1000;
+
+let lastWarmSeedCheckAt = 0;
 
 export interface ScheduledController {
   readonly scheduledTime: number;
@@ -158,7 +163,49 @@ function getDefaultCache(): Cache | null {
   return null;
 }
 
-async function fetchCachedPublicFeeds(ctx: ExecutionContext): Promise<Response> {
+function shouldCheckWarmSeed(env: Env, now = Date.now()): boolean {
+  if (!env.DB) {
+    return false;
+  }
+  return !(lastWarmSeedCheckAt > 0 && now - lastWarmSeedCheckAt < WARM_SEED_CHECK_INTERVAL_MS);
+}
+
+function scheduleWarmSeed(
+  env: Env,
+  ctx: ExecutionContext,
+  loadOutages: () => Promise<{ outages: OutageDto[]; provider: string } | null>,
+): void {
+  const now = Date.now();
+  if (!shouldCheckWarmSeed(env, now) || !env.DB) {
+    return;
+  }
+  lastWarmSeedCheckAt = now;
+  const db = env.DB;
+
+  const task = (async () => {
+    try {
+      const latest = await getLatestSnapshotTimestamp(db);
+      if (latest !== null && now - latest < WARM_SEED_MIN_AGE_MS) {
+        return;
+      }
+      const payload = await loadOutages();
+      if (!payload || payload.provider === 'simulated' || payload.outages.length === 0) {
+        return;
+      }
+      await recordOutageSnapshots(db, payload.outages, payload.provider, now);
+    } catch (err) {
+      console.error('Cold-start D1 warm-seed failed:', err);
+    }
+  })();
+
+  if (typeof ctx?.waitUntil === 'function') {
+    ctx.waitUntil(task);
+  }
+}
+
+async function fetchCachedPublicFeeds(
+  ctx: ExecutionContext,
+): Promise<{ response: Response; outages: OutageDto[] | null }> {
   const cache = getDefaultCache();
   const cacheKey = new Request(PUBLIC_FEEDS_CACHE_URL, { method: 'GET' });
 
@@ -166,7 +213,7 @@ async function fetchCachedPublicFeeds(ctx: ExecutionContext): Promise<Response> 
     try {
       const cached = await cache.match(cacheKey);
       if (cached) {
-        return cached;
+        return { response: cached, outages: null };
       }
     } catch (err) {
       console.warn('Public feeds cache.match failed:', err);
@@ -196,7 +243,7 @@ async function fetchCachedPublicFeeds(ctx: ExecutionContext): Promise<Response> 
     }
   }
 
-  return response;
+  return { response, outages };
 }
 
 function buildJsonResponse(
@@ -296,6 +343,9 @@ async function handleGetOutages(
   if (credentials.pingdom) {
     try {
       const outages = await fetchPingdomOutages(credentials.pingdom);
+      if (outages.length > 0) {
+        scheduleWarmSeed(env, ctx, async () => ({ outages, provider: 'pingdom' }));
+      }
       return buildJsonResponse(outages, 'live', 'pingdom');
     } catch (err) {
       console.error('Failed to fetch Pingdom outages, falling back:', err);
@@ -304,6 +354,9 @@ async function handleGetOutages(
   if (credentials.statusGator) {
     try {
       const outages = await fetchStatusGatorOutages(credentials.statusGator);
+      if (outages.length > 0) {
+        scheduleWarmSeed(env, ctx, async () => ({ outages, provider: 'statusgator' }));
+      }
       return buildJsonResponse(outages, 'live', 'statusgator');
     } catch (err) {
       console.error('Failed to fetch StatusGator outages, falling back to public feeds:', err);
@@ -312,7 +365,25 @@ async function handleGetOutages(
 
   // 3. Free live public feeds (Statuspage v2 + GCP Status + IODA), edge-cached for 60s
   try {
-    return await fetchCachedPublicFeeds(ctx);
+    const { response, outages } = await fetchCachedPublicFeeds(ctx);
+    const provider = response.headers.get('X-sYntinel-Provider') || 'public-feeds';
+    if (provider !== 'simulated') {
+      if (outages) {
+        if (outages.length > 0) {
+          scheduleWarmSeed(env, ctx, async () => ({ outages, provider }));
+        }
+      } else if (shouldCheckWarmSeed(env)) {
+        const cloned = response.clone();
+        scheduleWarmSeed(env, ctx, async () => {
+          const parsed = (await cloned.json()) as OutageDto[];
+          if (!Array.isArray(parsed) || parsed.length === 0) {
+            return null;
+          }
+          return { outages: parsed, provider };
+        });
+      }
+    }
+    return response;
   } catch (err) {
     console.error('Failed to fetch public feeds, falling back to simulation:', err);
     return buildJsonResponse(generateSimulatedOutages('none'), 'simulated', 'simulated');

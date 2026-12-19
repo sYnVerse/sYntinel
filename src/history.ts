@@ -154,6 +154,19 @@ export function downsampleLatencySeries(
 }
 
 /**
+ * Returns the most recent recorded_at epoch timestamp in status_snapshots, or null if empty.
+ */
+export async function getLatestSnapshotTimestamp(db: D1Database): Promise<number | null> {
+  const row = await db
+    .prepare(`SELECT MAX(recorded_at) AS latest FROM status_snapshots`)
+    .first<{ latest: number | null }>();
+  if (!row || typeof row.latest !== 'number' || !Number.isFinite(row.latest)) {
+    return null;
+  }
+  return row.latest;
+}
+
+/**
  * Persists a point-in-time snapshot for each outage, records any status transitions
  * relative to the latest stored snapshot per service, and prunes records older than 7 days.
  */
