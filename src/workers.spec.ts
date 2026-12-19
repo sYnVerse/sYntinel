@@ -916,5 +916,94 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         expect.any(Error),
       );
     });
+
+    it('cancels unconsumed cloned response body on edge-cached public-feeds hit when D1 is fresh (< 5m)', async () => {
+      const mock = createMockWorkerD1();
+      const baseNow = Date.UTC(2026, 11, 19, 14, 0, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+
+      // Seed a fresh snapshot (1 minute ago, well within the 5m warm-seed window).
+      mock.snapshots.push({
+        id: 1,
+        recorded_at: baseNow - 60 * 1000,
+        service_id: 'statuspage-github',
+        service_name: 'GitHub',
+        status: 'up',
+        latency_ms: 42,
+        provider: 'public-feeds',
+      });
+
+      const cachedOutages: OutageDto[] = [
+        {
+          id: 'statuspage-github',
+          title: 'GitHub',
+          description: 'Operational.',
+          link: 'https://www.githubstatus.com',
+          thumbnail: 'https://cdn.simpleicons.org/github/ffffff',
+          latencyMs: 50,
+          latitude: 37.7749,
+          longitude: -122.4194,
+          uncertaintyKm: 80,
+          platform: 'statuspage',
+          status: 'up',
+          service: 'github',
+          timestamp: baseNow,
+        },
+      ];
+
+      const cloned = new Response(JSON.stringify(cachedOutages), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const cancelSpy = vi.spyOn(cloned.body!, 'cancel');
+      const cached = new Response(JSON.stringify(cachedOutages), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      vi.spyOn(cached, 'clone').mockReturnValue(cloned);
+
+      const originalCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: {
+          default: {
+            match: vi.fn().mockResolvedValue(cached),
+            put: vi.fn().mockResolvedValue(undefined),
+          },
+        },
+      });
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      try {
+        const res = await worker.fetch(makeRequest('/api/outages'), { DB: mock.db }, ctx);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
+        await Promise.all(waitUntilPromises);
+
+        expect(cancelSpy).toHaveBeenCalledTimes(1);
+        expect(mock.snapshots.length).toBe(1);
+      } finally {
+        if (originalCachesDescriptor) {
+          Object.defineProperty(globalThis, 'caches', originalCachesDescriptor);
+        } else {
+          delete (globalThis as { caches?: unknown }).caches;
+        }
+      }
+    });
   });
 });

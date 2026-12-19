@@ -174,9 +174,11 @@ function scheduleWarmSeed(
   env: Env,
   ctx: ExecutionContext,
   loadOutages: () => Promise<{ outages: OutageDto[]; provider: string } | null>,
+  onCleanup?: () => void | Promise<void>,
 ): void {
   const now = Date.now();
   if (!shouldCheckWarmSeed(env, now) || !env.DB) {
+    void Promise.resolve(onCleanup?.()).catch(() => {});
     return;
   }
   lastWarmSeedCheckAt = now;
@@ -195,6 +197,12 @@ function scheduleWarmSeed(
       await recordOutageSnapshots(db, payload.outages, payload.provider, now);
     } catch (err) {
       console.error('Cold-start D1 warm-seed failed:', err);
+    } finally {
+      try {
+        await onCleanup?.();
+      } catch {
+        // Ignore cleanup errors so ctx.waitUntil never rejects.
+      }
     }
   })();
 
@@ -373,14 +381,21 @@ async function handleGetOutages(
           scheduleWarmSeed(env, ctx, async () => ({ outages, provider }));
         }
       } else if (shouldCheckWarmSeed(env)) {
+        let consumed = false;
         const cloned = response.clone();
-        scheduleWarmSeed(env, ctx, async () => {
-          const parsed = (await cloned.json()) as OutageDto[];
-          if (!Array.isArray(parsed) || parsed.length === 0) {
-            return null;
-          }
-          return { outages: parsed, provider };
-        });
+        scheduleWarmSeed(
+          env,
+          ctx,
+          async () => {
+            consumed = true;
+            const parsed = (await cloned.json()) as OutageDto[];
+            if (!Array.isArray(parsed) || parsed.length === 0) {
+              return null;
+            }
+            return { outages: parsed, provider };
+          },
+          () => (!consumed ? cloned.body?.cancel() : undefined),
+        );
       }
     }
     return response;

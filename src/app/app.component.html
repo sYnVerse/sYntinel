@@ -441,7 +441,11 @@
                     }
                   } @else {
                     <div class="focus-no-incidents-badge" role="status">
-                      No outages recorded in this window
+                      @if (focusLogSeverity === 'all') {
+                        No outages recorded in this window
+                      } @else {
+                        No matching {{ focusLogSeverity }} transitions in this window
+                      }
                     </div>
                     @for (hb of focusRecentHeartbeats; track $index) {
                       <div class="log-line focus-heartbeat-line">

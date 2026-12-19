@@ -765,4 +765,71 @@ describe('AppComponent', () => {
     expect(el.querySelector('#globe-layers-popover')).toBeNull();
     expect(trigger.getAttribute('aria-controls')).toBeNull();
   });
+
+  it('shows filtered empty-state badge text when severity filter matches no live transitions', async () => {
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+    const outage = makeOutage({
+      id: 'statuspage-github',
+      title: 'GitHub',
+      status: 'degraded',
+      description: 'Degraded performance.',
+    });
+
+    const historyService = TestBed.inject(HistoryService);
+    vi.spyOn(historyService, 'fetchHistory').mockResolvedValueOnce({
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: 'statuspage-github',
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 99.1,
+      totalSamples: 12,
+      buckets: [],
+      latencySeries: [
+        { timestamp: baseMs - 600_000, latencyMs: 120, status: 'up' },
+        { timestamp: baseMs, latencyMs: 480, status: 'degraded' },
+      ],
+      transitions: [
+        {
+          id: 10,
+          serviceId: 'statuspage-github',
+          serviceName: 'GitHub',
+          provider: 'public-feeds',
+          previousStatus: 'up',
+          nextStatus: 'degraded',
+          latencyMs: 480,
+          summary: 'GitHub latency elevated.',
+          transitionedAt: baseMs,
+        },
+      ],
+    });
+
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.currentSimulation = 'none';
+    component.selectedOutage = outage;
+    component.onOutagesCatalog({
+      outages: [outage],
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+    fixture.detectChanges();
+
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(component.hasFocusLiveHistory).toBe(true);
+    expect(el.querySelector('.focus-no-incidents-badge')).toBeNull();
+
+    const downPill = el.querySelector('[data-severity-filter="down"]') as HTMLButtonElement;
+    expect(downPill).not.toBeNull();
+    downPill.click();
+    fixture.detectChanges();
+
+    const badge = el.querySelector('.focus-no-incidents-badge') as HTMLElement;
+    expect(badge).not.toBeNull();
+    expect(badge.textContent?.trim()).toBe('No matching down transitions in this window');
+  });
 });
