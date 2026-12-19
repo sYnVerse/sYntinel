@@ -376,14 +376,15 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
     function mockPublicFeedResponses(): void {
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('status.cloud.google.com/incidents.json')) {
+        const parsedUrl = new URL(String(input));
+        const { hostname, pathname } = parsedUrl;
+        if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
         }
-        if (url.includes('api.ioda.inetintel.cc.gatech.edu')) {
+        if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
           return new Response(JSON.stringify({ data: [] }), { status: 200 });
         }
-        if (url.endsWith('/api/v2/summary.json')) {
+        if (pathname.endsWith('/api/v2/summary.json')) {
           return new Response(
             JSON.stringify({
               page: { updated_at: '2026-12-19T12:00:00Z' },
@@ -492,20 +493,21 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
       // Case 2: Both Pingdom and StatusGator fail, public-feeds succeeds
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === 'https://api.pingdom.com/api/3.1/checks') {
+        const parsedUrl = new URL(String(input));
+        const { hostname, pathname } = parsedUrl;
+        if (hostname === 'api.pingdom.com' && pathname === '/api/3.1/checks') {
           return new Response('Unauthorized', { status: 401 });
         }
-        if (url.startsWith('https://statusgator.com/')) {
+        if (hostname === 'statusgator.com') {
           return new Response('Bad Gateway', { status: 502 });
         }
-        if (url.includes('status.cloud.google.com/incidents.json')) {
+        if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
         }
-        if (url.includes('api.ioda.inetintel.cc.gatech.edu')) {
+        if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
           return new Response(JSON.stringify({ data: [] }), { status: 200 });
         }
-        if (url.endsWith('/api/v2/summary.json')) {
+        if (pathname.endsWith('/api/v2/summary.json')) {
           return new Response(
             JSON.stringify({ status: { indicator: 'none', description: 'Operational' } }),
             { status: 200 },
