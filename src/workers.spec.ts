@@ -81,7 +81,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
   });
 
   describe('simulated mode', () => {
-    it('returns simulated outages with required headers when no API keys are configured', async () => {
+    it('falls back to simulated outages with required headers when no API keys are configured and public feeds fail', async () => {
+      fetchSpy.mockRejectedValue(new Error('network unavailable'));
       const req = makeRequest('/api/outages', {
         origin: 'https://syntinel.example',
       });
@@ -96,7 +97,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         'X-sYntinel-Mode, X-sYntinel-Provider',
       );
       expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://syntinel.example');
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).toHaveBeenCalled();
 
       const body = (await res.json()) as OutageDto[];
       expect(body.length).toBe(11);
@@ -359,6 +360,165 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(res.headers.get('X-sYntinel-Mode')).toBe('simulated');
       expect(res.headers.get('X-sYntinel-Provider')).toBe('simulated');
       expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('public-feeds integration and fallback precedence', () => {
+    const origCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+
+    afterEach(() => {
+      if (origCachesDescriptor) {
+        Object.defineProperty(globalThis, 'caches', origCachesDescriptor);
+      } else {
+        delete (globalThis as { caches?: unknown }).caches;
+      }
+    });
+
+    function mockPublicFeedResponses(): void {
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+        const parsedUrl = new URL(String(input));
+        const { hostname, pathname } = parsedUrl;
+        if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
+          return new Response(JSON.stringify({ data: [] }), { status: 200 });
+        }
+        if (pathname.endsWith('/api/v2/summary.json')) {
+          return new Response(
+            JSON.stringify({
+              page: { updated_at: '2026-12-19T12:00:00Z' },
+              status: { indicator: 'none', description: 'All Systems Operational' },
+              incidents: [],
+              components: [],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+    }
+
+    it('returns live public-feeds with 60s caching headers and reuses caches.default on subsequent hits', async () => {
+      mockPublicFeedResponses();
+      let cachedResponse: Response | undefined;
+      const matchMock = vi.fn(async () => cachedResponse?.clone());
+      const putMock = vi.fn(async (_req: Request, res: Response) => {
+        cachedResponse = res;
+      });
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: matchMock, put: putMock } },
+      });
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      const first = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+      expect(first.status).toBe(200);
+      expect(first.headers.get('X-sYntinel-Mode')).toBe('live');
+      expect(first.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
+      expect(first.headers.get('Cache-Control')).toBe('public, max-age=60');
+      const firstBody = (await first.json()) as OutageDto[];
+      expect(firstBody.length).toBe(15); // 12 Statuspage + 3 GCP anchors
+      await Promise.all(waitUntilPromises);
+
+      const callsAfterMiss = fetchSpy.mock.calls.length;
+      expect(callsAfterMiss).toBe(14);
+      expect(matchMock).toHaveBeenCalledTimes(1);
+      expect(putMock).toHaveBeenCalledTimes(1);
+
+      const second = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+      expect(second.status).toBe(200);
+      expect(second.headers.get('X-sYntinel-Mode')).toBe('live');
+      expect(second.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
+      expect(second.headers.get('Cache-Control')).toBe('public, max-age=60');
+      expect(fetchSpy.mock.calls.length).toBe(callsAfterMiss);
+      expect(matchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('falls back gracefully when caches.default match and put throw', async () => {
+      mockPublicFeedResponses();
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: {
+          default: {
+            match: vi.fn().mockRejectedValue(new Error('cache match failed')),
+            put: vi.fn().mockRejectedValue(new Error('cache put failed')),
+          },
+        },
+      });
+
+      const res = await worker.fetch(makeRequest('/api/outages'), {}, dummyCtx);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-sYntinel-Mode')).toBe('live');
+      expect(res.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
+      expect(consoleWarnSpy).toHaveBeenCalled();
+    });
+
+    it('falls back Pingdom -> StatusGator -> public-feeds when both paid keys are configured', async () => {
+      const env: Env = {
+        PINGDOM_API_KEY: 'bad-pingdom',
+        STATUSGATOR_API_KEY: 'sg-token',
+      };
+
+      // Case 1: Pingdom fails, StatusGator succeeds
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === 'https://api.pingdom.com/api/3.1/checks') {
+          return new Response('Unauthorized', { status: 401 });
+        }
+        if (url === 'https://statusgator.com/api/v3/boards') {
+          return new Response(JSON.stringify({ data: [{ id: 'b1' }] }), { status: 200 });
+        }
+        if (url === 'https://statusgator.com/api/v3/boards/b1/monitors') {
+          return new Response(
+            JSON.stringify({
+              data: [{ id: 'm1', display_name: 'GitHub', filtered_status: 'up' }],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const sgRes = await worker.fetch(makeRequest('/api/outages'), env, dummyCtx);
+      expect(sgRes.headers.get('X-sYntinel-Mode')).toBe('live');
+      expect(sgRes.headers.get('X-sYntinel-Provider')).toBe('statusgator');
+
+      // Case 2: Both Pingdom and StatusGator fail, public-feeds succeeds
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+        const parsedUrl = new URL(String(input));
+        const { hostname, pathname } = parsedUrl;
+        if (hostname === 'api.pingdom.com' && pathname === '/api/3.1/checks') {
+          return new Response('Unauthorized', { status: 401 });
+        }
+        if (hostname === 'statusgator.com') {
+          return new Response('Bad Gateway', { status: 502 });
+        }
+        if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
+          return new Response(JSON.stringify({ data: [] }), { status: 200 });
+        }
+        if (pathname.endsWith('/api/v2/summary.json')) {
+          return new Response(
+            JSON.stringify({ status: { indicator: 'none', description: 'Operational' } }),
+            { status: 200 },
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const publicRes = await worker.fetch(makeRequest('/api/outages'), env, dummyCtx);
+      expect(publicRes.headers.get('X-sYntinel-Mode')).toBe('live');
+      expect(publicRes.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
     });
   });
 });

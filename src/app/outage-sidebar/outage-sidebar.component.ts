@@ -44,6 +44,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     if (this.appMode === 'loading') return 'Loading';
     if (this.appMode === 'unavailable') return 'API Unavailable';
     if (this.appMode === 'simulated') return 'Simulation Mode';
+    if (this.apiProvider === 'public-feeds') return 'Live: Global Feeds';
     return `Live: ${this.apiProvider.toUpperCase()}`;
   }
 
@@ -58,7 +59,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
       }
       return 'Running in simulated sandbox mode';
     }
-    return `Connected to live ${this.modeLabel} feed`;
+    return `Connected to ${this.modeLabel} feed`;
   }
   
   @Output() closing = new EventEmitter<void>();

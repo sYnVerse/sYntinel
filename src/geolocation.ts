@@ -309,19 +309,23 @@ export function applyJitter(lat: number, lng: number, rangeKm: number = 2): GeoL
  * Scan a stream title/description for location clues.
  * Priority: city text → emoji flag → country text.
  */
-export function geolocateFromText(text: string): GeoLocation | null {
+export function geolocateFromText(
+  text: string,
+  options?: { jitter?: boolean },
+): GeoLocation | null {
   if (!text) return null;
+  const useJitter = options?.jitter !== false;
 
   // ── 1. Try to extract location from common bracket / separator formats ──────
   // Handles: "[Tokyo]", "【Osaka】", "(Seoul)", "📍 Bangkok", "in Kyoto", "@ Paris"
   const extracted = extractLocationHint(text);
   if (extracted) {
-    const result = matchCity(extracted) || matchCountry(extracted);
+    const result = matchCity(extracted, useJitter) || matchCountry(extracted, useJitter);
     if (result) return result;
   }
 
   // ── 2. City name anywhere in the text ─────────────────────────────────────
-  const cityMatch = matchCity(text);
+  const cityMatch = matchCity(text, useJitter);
   if (cityMatch) return cityMatch;
 
   // ── 3. Emoji country flag ─────────────────────────────────────────────────
@@ -330,34 +334,42 @@ export function geolocateFromText(text: string): GeoLocation | null {
       // If the title also contains a city from that country, the city match
       // above already handled it; here we fall back to country-level.
       const loc = CountryCoordinates[countryKey];
-      if (loc) return applyJitter(loc.latitude, loc.longitude, loc.uncertaintyKm || 200);
+      if (loc) {
+        return useJitter
+          ? applyJitter(loc.latitude, loc.longitude, loc.uncertaintyKm || 200)
+          : { latitude: loc.latitude, longitude: loc.longitude, uncertaintyKm: loc.uncertaintyKm || 200 };
+      }
     }
   }
 
   // ── 4. Country name anywhere in the text ─────────────────────────────────
-  return matchCountry(text);
+  return matchCountry(text, useJitter);
 }
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
-function matchCity(text: string): GeoLocation | null {
+function matchCity(text: string, useJitter: boolean): GeoLocation | null {
   const t = text.toLowerCase();
   for (const [city, loc] of Object.entries(CityCoordinates)) {
     // Word-boundary match (handles multi-word cities too)
     const re = new RegExp(`(?<![\\w])${escapeRe(city)}(?![\\w])`, 'i');
     if (re.test(t)) {
-      return applyJitter(loc.latitude, loc.longitude, 2.5);
+      return useJitter
+        ? applyJitter(loc.latitude, loc.longitude, 2.5)
+        : { latitude: loc.latitude, longitude: loc.longitude, uncertaintyKm: loc.uncertaintyKm ?? 2.5 };
     }
   }
   return null;
 }
 
-function matchCountry(text: string): GeoLocation | null {
+function matchCountry(text: string, useJitter: boolean): GeoLocation | null {
   const t = text.toLowerCase();
   for (const [country, loc] of Object.entries(CountryCoordinates)) {
     const re = new RegExp(`(?<![\\w])${escapeRe(country)}(?![\\w])`, 'i');
     if (re.test(t)) {
-      return applyJitter(loc.latitude, loc.longitude, loc.uncertaintyKm || 300);
+      return useJitter
+        ? applyJitter(loc.latitude, loc.longitude, loc.uncertaintyKm || 300)
+        : { latitude: loc.latitude, longitude: loc.longitude, uncertaintyKm: loc.uncertaintyKm || 300 };
     }
   }
   return null;

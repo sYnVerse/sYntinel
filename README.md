@@ -16,7 +16,11 @@ Real-time 3D globe visualization of global service outages and infrastructure he
   - 🌐 DNS Backbone Collapsed
   - ☁️ AWS Cloud Core Outage
 - **Focus Mode** - full-screen system monitor dashboard for distraction-free monitoring
-- **API Integration** — supports [Pingdom](https://www.pingdom.com/) and [StatusGator](https://statusgator.com/) APIs, with a built-in simulation engine as fallback
+- **Live Public Status Feeds** — zero-config real-time monitoring out of the box via:
+  - Atlassian Statuspage v2 (GitHub, Cloudflare, OpenAI, Anthropic, Vercel, Discord, DigitalOcean, Figma, Zoom, Twilio, Linear, Reddit)
+  - [Google Cloud Status](https://status.cloud.google.com/)
+  - [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) BGP/internet outage alerts
+- **Optional Paid API Integration** — also supports [Pingdom](https://www.pingdom.com/) and [StatusGator](https://statusgator.com/) APIs, with a built-in simulation engine as fallback
 
 ## Tech Stack
 
@@ -69,7 +73,9 @@ This runs `ng build --configuration production` followed by `wrangler deploy`.
 
 ## API Configuration
 
-The app works out of the box with its built-in simulation engine. To connect real monitoring APIs, add your tokens as Wrangler secrets (either name works for each provider):
+sYntinel ships with **live public feeds enabled by default with zero secrets required**. When no paid monitoring tokens are configured, `/api/outages` aggregates Statuspage v2 summaries, Google Cloud Status incidents, and Georgia Tech IODA outage alerts in parallel (edge-cached for 60 seconds via Cloudflare Workers `caches.default`), returning `X-sYntinel-Mode: live` and `X-sYntinel-Provider: public-feeds`.
+
+To override the default public feeds with your own private monitoring account, add your tokens as Wrangler secrets (either name works for each provider):
 
 ```bash
 npx wrangler secret put PINGDOM_API_KEY
@@ -86,13 +92,24 @@ PINGDOM_API_KEY=your_pingdom_bearer_token
 # STATUSGATOR_API_KEY=your_statusgator_bearer_token
 ```
 
-When configured, the worker fetches live outage data from the provider. Without tokens, all outage data is generated from the simulation engine.
+Provider precedence for `/api/outages`:
+1. Disaster simulator override when `?simulate=<preset>` is specified (`solar-flare`, `global-dns`, `aws-collapse`).
+2. Configured paid provider (`PINGDOM_API_KEY` / `STATUSGATOR_API_KEY`), falling back to public feeds if the request fails.
+3. Free live public feeds (Statuspage v2, Google Cloud Status, IODA), cached for 60 seconds.
+4. Built-in simulation engine only if all upstream feeds fail.
 
 ## Project Structure
 
 ```
 src/
 ├── workers.ts                          # Cloudflare Worker — /api/outages endpoint
+├── geolocation.ts                      # Text & coordinate geolocation helpers
+├── providers/
+│   ├── icons.ts                        # Shared status color, truncation & icon lookup
+│   ├── statuspage.ts                   # Atlassian Statuspage v2 feed adapter
+│   ├── gcp-status.ts                   # Google Cloud Status incidents adapter
+│   ├── ioda.ts                         # Georgia Tech IODA outage alerts adapter
+│   └── public-feeds.ts                 # Parallel public feed aggregator
 ├── app/
 │   ├── app.component.*                 # Root component — focus mode, sidebar wiring
 │   ├── outage.models.ts                # GlobeOutagePoint interface
