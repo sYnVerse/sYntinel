@@ -32,6 +32,17 @@ import {
   createDayNightGlobeMaterial,
   sunSubSolarPoint,
 } from './day-night-globe';
+import {
+  buildBlastRadiusArcs,
+  CLOUD_REGIONS_AND_IXPS,
+  DEFAULT_GLOBE_NETWORK_LAYERS,
+  escapeHtml,
+  SUBMARINE_CABLES,
+  type BlastRadiusArc,
+  type CloudRegionOrIxp,
+  type GlobeNetworkLayers,
+  type NetworkNodeCategory,
+} from './network-layers';
 
 interface GeoFeature {
   properties: { ISO_A2?: string };
@@ -42,8 +53,54 @@ interface GeoFeature {
 }
 
 interface BorderPath {
+  kind: 'border';
   pnts: [number, number][];
   style: 'base' | 'glow1' | 'glow2';
+}
+
+interface CablePath {
+  kind: 'cable';
+  name: string;
+  route: string;
+  pnts: [number, number][];
+}
+
+type GlobePathDatum = BorderPath | CablePath;
+
+const CLOUD_NODE_COLORS: Readonly<Record<NetworkNodeCategory, string>> = {
+  aws: 'rgba(245, 158, 11, 0.78)',
+  gcp: 'rgba(96, 165, 250, 0.78)',
+  azure: 'rgba(56, 189, 248, 0.78)',
+  ixp: 'rgba(167, 139, 250, 0.82)',
+};
+
+const CLOUD_NODE_LABELS: Readonly<Record<NetworkNodeCategory, string>> = {
+  aws: 'AWS',
+  gcp: 'GCP',
+  azure: 'Azure',
+  ixp: 'IXP',
+};
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof matchMedia !== 'undefined' &&
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function formatCloudNodeLabel(node: CloudRegionOrIxp): string {
+  const category = CLOUD_NODE_LABELS[node.category] ?? node.category.toUpperCase();
+  return `<div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1.35;padding:4px 6px;background:rgba(10,14,22,0.9);border:1px solid rgba(255,255,255,0.12);border-radius:4px;color:#e8eaed"><strong>${escapeHtml(node.name)}</strong><br/><span style="color:#94a3b8">${escapeHtml(category)} &middot; ${escapeHtml(node.code)}</span><br/><span style="color:#64748b">${escapeHtml(node.city)}</span></div>`;
+}
+
+function formatCableLabel(cable: CablePath): string {
+  return `<div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1.35;padding:4px 6px;background:rgba(10,14,22,0.9);border:1px solid rgba(34,211,238,0.28);border-radius:4px;color:#e8eaed"><strong style="color:#67e8f9">${escapeHtml(cable.name)}</strong><br/><span style="color:#94a3b8">${escapeHtml(cable.route)}</span></div>`;
+}
+
+function formatBlastArcLabel(arc: BlastRadiusArc): string {
+  const accent = arc.severity === 'down' ? '#f87171' : '#fbbf24';
+  const severityTag = arc.severity === 'down' ? 'DOWN' : 'DEGRADED';
+  return `<div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1.35;padding:4px 6px;background:rgba(10,14,22,0.9);border:1px solid rgba(255,255,255,0.14);border-radius:4px;color:#e8eaed"><span style="color:${accent};font-weight:700">${severityTag}</span> &middot; ${escapeHtml(arc.sourceLabel)} &rarr; ${escapeHtml(arc.targetLabel)}</div>`;
 }
 
 function easeOutQuad(t: number): number {
@@ -97,6 +154,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   @Input() selectedOutage: GlobeOutagePoint | null = null;
   @Input() currentSimulation = 'none';
   @Input() initialOutageQuery: string | null = null;
+  @Input() networkLayers: GlobeNetworkLayers = DEFAULT_GLOBE_NETWORK_LAYERS;
 
   globeLoading = true;
 
@@ -213,6 +271,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
           this.resetGlobeToInitialViewForFocus();
         }
       });
+    }
+    if (changes['networkLayers']) {
+      this.syncNetworkLayers();
     }
     if (changes['currentSimulation'] && !changes['currentSimulation'].firstChange) {
       void this.fetchAndApplyOutages(false);
@@ -334,6 +395,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     if (!response) {
       if (isInitial) this.outagesInitialFetchCompleted = true;
       this.outagePoints = [];
+      if (this.globe) {
+        this.applyBlastRadiusArcsLayer(this.globe);
+      }
       this.ngZone.run(() => this.outagesCatalogChange.emit({
         outages: [],
         mode: 'unavailable',
@@ -356,6 +420,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     }));
     if (this.globe) {
       this.refreshMapMarkersOnGlobe();
+      this.applyBlastRadiusArcsLayer(this.globe);
       this.syncSelectedMapFocus();
     }
     this.tryEmitInitialOutageQuery();
@@ -489,6 +554,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
       this.syncGlobeLayout();
       this.refreshMapMarkersOnGlobe();
+      this.syncNetworkLayers();
 
       const scene = globe.scene();
       scene.scale.setScalar(1e-6);
@@ -556,9 +622,16 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.applyGlobeBackdropMode();
     if (!this.globe) return;
     this.applyAtmosphereForFocus(this.globe);
-    this.applyGeoLayers(this.globe);
+    this.syncNetworkLayers();
     this.applyBloomForFocus();
     this.applyFocusGlobeBrightness();
+  }
+
+  private syncNetworkLayers(): void {
+    if (!this.globe) return;
+    this.applyGeoLayers(this.globe);
+    this.applyCloudRegionsLayer(this.globe);
+    this.applyBlastRadiusArcsLayer(this.globe);
   }
 
   private applyFocusGlobeBrightness(): void {
@@ -605,7 +678,17 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private applyGeoLayers(globe: GlobeInstance): void {
     const feats = this.focusMode ? [] : (this.countryFeatures ?? []);
-    const paths = this.focusMode ? [] : (this.borderPaths ?? []);
+    const borders: GlobePathDatum[] = this.focusMode ? [] : (this.borderPaths ?? []);
+    const cables: GlobePathDatum[] =
+      !this.focusMode && this.networkLayers.submarineCables
+        ? SUBMARINE_CABLES.map((cable) => ({
+            kind: 'cable' as const,
+            name: cable.name,
+            route: cable.route,
+            pnts: cable.pnts,
+          }))
+        : [];
+    const paths: GlobePathDatum[] = [...borders, ...cables];
     globe
       .polygonsData(feats)
       .polygonAltitude(() => 0.0015)
@@ -618,25 +701,77 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       .pathPointLat((p: [number, number]) => p[0])
       .pathPointLng((p: [number, number]) => p[1])
       .pathPointAlt((path: object) => {
-        const style = (path as BorderPath).style;
-        if (style === 'glow1') return 0.0104;
-        if (style === 'glow2') return 0.0108;
+        const datum = path as GlobePathDatum;
+        if (datum.kind === 'cable') return 0.012;
+        if (datum.style === 'glow1') return 0.0104;
+        if (datum.style === 'glow2') return 0.0108;
         return 0.01;
       })
       .pathStroke((path: object) => {
-        const style = (path as BorderPath).style;
-        if (style === 'glow1') return 0.6;
-        if (style === 'glow2') return 0.85;
+        const datum = path as GlobePathDatum;
+        if (datum.kind === 'cable') return 0.75;
+        if (datum.style === 'glow1') return 0.6;
+        if (datum.style === 'glow2') return 0.85;
         return null;
       })
       .pathColor((path: object) => {
-        const style = (path as BorderPath).style;
-        if (style === 'glow1') return 'rgba(150,225,255,0.22)';
-        if (style === 'glow2') return 'rgba(130,210,240,0.14)';
+        const datum = path as GlobePathDatum;
+        if (datum.kind === 'cable') return 'rgba(34, 211, 238, 0.72)';
+        if (datum.style === 'glow1') return 'rgba(150,225,255,0.22)';
+        if (datum.style === 'glow2') return 'rgba(130,210,240,0.14)';
         return 'rgba(240,245,250,0.42)';
+      })
+      .pathLabel((path: object) => {
+        const datum = path as GlobePathDatum;
+        return datum.kind === 'cable' ? formatCableLabel(datum) : '';
       })
       .pathResolution(1)
       .pathTransitionDuration(0);
+  }
+
+  private applyCloudRegionsLayer(globe: GlobeInstance): void {
+    const nodes =
+      !this.focusMode && this.networkLayers.cloudRegionsIxps
+        ? [...CLOUD_REGIONS_AND_IXPS]
+        : [];
+    globe
+      .pointsData(nodes)
+      .pointLat('lat')
+      .pointLng('lng')
+      .pointAltitude(0.004)
+      .pointRadius(0.22)
+      .pointColor((d: object) => {
+        const node = d as CloudRegionOrIxp;
+        return CLOUD_NODE_COLORS[node.category] ?? 'rgba(148, 163, 184, 0.75)';
+      })
+      .pointLabel((d: object) => formatCloudNodeLabel(d as CloudRegionOrIxp))
+      .pointsTransitionDuration(0);
+  }
+
+  private applyBlastRadiusArcsLayer(globe: GlobeInstance): void {
+    const arcs =
+      !this.focusMode && this.networkLayers.blastRadiusArcs
+        ? buildBlastRadiusArcs(this.outagePoints)
+        : [];
+    globe
+      .arcsData(arcs)
+      .arcStartLat('startLat')
+      .arcStartLng('startLng')
+      .arcEndLat('endLat')
+      .arcEndLng('endLng')
+      .arcColor((d: object) => {
+        const arc = d as BlastRadiusArc;
+        return arc.severity === 'down'
+          ? ['rgba(239, 68, 68, 0.92)', 'rgba(248, 113, 113, 0.45)']
+          : ['rgba(245, 158, 11, 0.9)', 'rgba(251, 191, 36, 0.4)'];
+      })
+      .arcAltitudeAutoScale(0.35)
+      .arcStroke(0.55)
+      .arcDashLength(0.45)
+      .arcDashGap(0.25)
+      .arcDashAnimateTime(prefersReducedMotion() ? 0 : 2200)
+      .arcLabel((d: object) => formatBlastArcLabel(d as BlastRadiusArc))
+      .arcsTransitionDuration(0);
   }
 
   private applyBloomForFocus(): void {
@@ -998,9 +1133,9 @@ function geojsonToBorderPaths(features: GeoFeature[]): BorderPath[] {
   function addRing(coords: [number, number][]): void {
     if (!coords || coords.length < 2) return;
     const pnts = coords.map(([lng, lat]) => [lat, lng] as [number, number]);
-    paths.push({ pnts, style: 'base' });
-    paths.push({ pnts, style: 'glow1' });
-    paths.push({ pnts, style: 'glow2' });
+    paths.push({ kind: 'border', pnts, style: 'base' });
+    paths.push({ kind: 'border', pnts, style: 'glow1' });
+    paths.push({ kind: 'border', pnts, style: 'glow2' });
   }
 
   for (const f of features) {

@@ -5,7 +5,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { GlobeViewComponent } from './globe-view.component';
-import type { OutageDto } from '../outage.models';
+import type { GlobeOutagePoint, OutageDto } from '../outage.models';
+import { CLOUD_REGIONS_AND_IXPS, SUBMARINE_CABLES } from './network-layers';
 
 function makeDto(overrides: Partial<OutageDto> = {}): OutageDto {
   return {
@@ -28,12 +29,89 @@ function makeDto(overrides: Partial<OutageDto> = {}): OutageDto {
 
 type GlobeViewInternals = {
   alive: boolean;
+  globe: unknown;
+  borderPaths: Array<{ kind: 'border'; pnts: [number, number][]; style: 'base' | 'glow1' | 'glow2' }> | null;
+  countryFeatures: unknown[] | null;
+  outagePoints: GlobeOutagePoint[];
   preloadGlobeAssets(): Promise<unknown>;
   fetchAndApplyOutages(isInitial: boolean): Promise<void>;
   latencyToPointAltitude(latencyMs: number): number;
   applyOutageMarkerAppearance(mat: THREE.MeshLambertMaterial, d: OutageDto & { markerId: string; kind: 'outage' }): void;
   hoveredMarkerId: string | null;
+  syncNetworkLayers(): void;
 };
+
+function createGlobeMock() {
+  const state: {
+    paths: unknown[];
+    points: unknown[];
+    arcs: unknown[];
+    polygons: unknown[];
+    pathLabel?: (d: object) => string;
+    pointLabel?: (d: object) => string;
+    arcLabel?: (d: object) => string;
+  } = {
+    paths: [],
+    points: [],
+    arcs: [],
+    polygons: [],
+  };
+
+  const mock: Record<string, unknown> = {};
+  const chainable = (name: string, fn?: (...args: unknown[]) => void) => {
+    mock[name] = vi.fn((...args: unknown[]) => {
+      fn?.(...args);
+      return mock;
+    });
+  };
+
+  chainable('polygonsData', (d) => { state.polygons = d as unknown[]; });
+  chainable('polygonAltitude');
+  chainable('polygonCapColor');
+  chainable('polygonSideColor');
+  chainable('polygonStrokeColor');
+  chainable('polygonsTransitionDuration');
+  chainable('pathsData', (d) => { state.paths = d as unknown[]; });
+  chainable('pathPoints');
+  chainable('pathPointLat');
+  chainable('pathPointLng');
+  chainable('pathPointAlt');
+  chainable('pathStroke');
+  chainable('pathColor');
+  chainable('pathLabel', (fn) => { state.pathLabel = fn as (d: object) => string; });
+  chainable('pathResolution');
+  chainable('pathTransitionDuration');
+  chainable('pointsData', (d) => { state.points = d as unknown[]; });
+  chainable('pointLat');
+  chainable('pointLng');
+  chainable('pointAltitude');
+  chainable('pointRadius');
+  chainable('pointColor');
+  chainable('pointLabel', (fn) => { state.pointLabel = fn as (d: object) => string; });
+  chainable('pointsTransitionDuration');
+  chainable('arcsData', (d) => { state.arcs = d as unknown[]; });
+  chainable('arcStartLat');
+  chainable('arcStartLng');
+  chainable('arcEndLat');
+  chainable('arcEndLng');
+  chainable('arcColor');
+  chainable('arcAltitudeAutoScale');
+  chainable('arcStroke');
+  chainable('arcDashLength');
+  chainable('arcDashGap');
+  chainable('arcDashAnimateTime');
+  chainable('arcLabel', (fn) => { state.arcLabel = fn as (d: object) => string; });
+  chainable('arcsTransitionDuration');
+  chainable('customLayerData');
+  chainable('backgroundColor');
+  chainable('showAtmosphere');
+  chainable('atmosphereColor');
+  chainable('atmosphereAltitude');
+  chainable('renderer', () => undefined);
+  chainable('globeMaterial', () => undefined);
+
+  return { mock, state };
+}
 
 describe('GlobeViewComponent', () => {
   let fixture: ComponentFixture<GlobeViewComponent>;
@@ -241,5 +319,73 @@ describe('GlobeViewComponent', () => {
     await promise;
 
     expect(emitSpy).not.toHaveBeenCalled();
+  });
+
+  it('merges submarine cables with borderPaths without overwriting borders and escapes tooltips', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    const { mock, state } = createGlobeMock();
+    internals.globe = mock;
+    internals.countryFeatures = [{ properties: { ISO_A2: 'US' }, geometry: { type: 'Polygon', coordinates: [] } }];
+    const borders = [
+      { kind: 'border' as const, pnts: [[25, -125], [49, -67]] as [number, number][], style: 'base' as const },
+    ];
+    internals.borderPaths = borders;
+
+    component.networkLayers = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: true };
+    component.ngOnChanges({
+      networkLayers: new SimpleChange(undefined, component.networkLayers, false),
+    });
+
+    expect(state.paths.length).toBe(borders.length + SUBMARINE_CABLES.length);
+    const borderItem = state.paths[0] as { kind: string };
+    const cableItem = state.paths[1] as { kind: string; name: string; route: string };
+    expect(borderItem.kind).toBe('border');
+    expect(cableItem.kind).toBe('cable');
+    expect(state.pathLabel?.(borderItem)).toBe('');
+    expect(state.pathLabel?.(cableItem)).toContain(cableItem.name);
+
+    // Turning cables off must preserve borderPaths
+    component.networkLayers = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: false };
+    component.ngOnChanges({
+      networkLayers: new SimpleChange(undefined, component.networkLayers, false),
+    });
+    expect(state.paths.length).toBe(borders.length);
+    expect((state.paths[0] as { kind: string }).kind).toBe('border');
+  });
+
+  it('toggles cloud regions/IXPs and blast-radius arcs, and clears all 3 layers in focusMode', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    const { mock, state } = createGlobeMock();
+    internals.globe = mock;
+    internals.borderPaths = [
+      { kind: 'border', pnts: [[25, -125], [49, -67]], style: 'base' },
+    ];
+    internals.outagePoints = [
+      { ...makeDto({ id: 'aws', service: 'aws', title: 'AWS <Core>', status: 'down', latitude: 38.03, longitude: -78.5 }), markerId: 'aws', kind: 'outage' },
+      { ...makeDto({ id: 'vercel', service: 'vercel', title: 'Vercel', status: 'degraded', latitude: 52.52, longitude: 13.4 }), markerId: 'vercel', kind: 'outage' },
+    ];
+
+    component.networkLayers = {
+      blastRadiusArcs: true,
+      cloudRegionsIxps: true,
+      submarineCables: true,
+    };
+    internals.syncNetworkLayers();
+
+    expect(state.points.length).toBe(CLOUD_REGIONS_AND_IXPS.length);
+    expect(state.arcs.length).toBeGreaterThanOrEqual(1);
+    expect(state.paths.length).toBe(1 + SUBMARINE_CABLES.length);
+
+    // Arc tooltip escapes HTML characters
+    const arcLabelHtml = state.arcLabel?.(state.arcs[0] as object) ?? '';
+    expect(arcLabelHtml).toContain('AWS &lt;Core&gt;');
+    expect(arcLabelHtml).not.toContain('AWS <Core>');
+
+    // Entering focusMode clears all overlay layers
+    component.focusMode = true;
+    internals.syncNetworkLayers();
+    expect(state.points).toEqual([]);
+    expect(state.arcs).toEqual([]);
+    expect(state.paths).toEqual([]);
   });
 });
