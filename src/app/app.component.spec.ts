@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppComponent } from './app.component';
+import { GLOBE_NETWORK_LAYERS_STORAGE_KEY } from './globe-view/network-layers';
 import type { GlobeOutagePoint } from './outage.models';
 
 function makeOutage(overrides: Partial<GlobeOutagePoint> = {}): GlobeOutagePoint {
@@ -32,6 +33,7 @@ describe('AppComponent', () => {
   const originalUrl = window.location.href;
 
   beforeEach(async () => {
+    localStorage.clear();
     window.history.replaceState(null, '', '/');
     await TestBed.configureTestingModule({
       imports: [AppComponent],
@@ -46,6 +48,7 @@ describe('AppComponent', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     fixture.destroy();
+    localStorage.clear();
     window.history.replaceState(null, '', originalUrl);
   });
 
@@ -267,5 +270,73 @@ describe('AppComponent', () => {
     expect(el.querySelector('.focus-dashboard-status-tag')?.textContent?.trim()).toBe('DOWN');
     expect(el.querySelector('.metric-value')?.textContent?.trim()).toBe('6,230 ms');
     expect(el.querySelector('.log-msg')?.textContent?.trim()).toBe('Carrier signal lost.');
+  });
+
+  it('opens Layers popover, toggles switches, persists to localStorage, and dismisses on Escape', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const trigger = el.querySelector('.layers-toggle-btn') as HTMLButtonElement;
+    expect(trigger).not.toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(el.querySelector('#globe-layers-popover')).toBeNull();
+
+    trigger.click();
+    fixture.detectChanges();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    const cablesSwitch = el.querySelector('[data-layer="submarineCables"]') as HTMLButtonElement;
+    expect(cablesSwitch.getAttribute('aria-checked')).toBe('false');
+    cablesSwitch.click();
+    fixture.detectChanges();
+
+    expect(component.networkLayers.submarineCables).toBe(true);
+    expect(component.activeLayersCount).toBe(1);
+    expect(el.querySelector('.layers-toggle-btn__badge')?.textContent?.trim()).toBe('1');
+    expect(JSON.parse(localStorage.getItem(GLOBE_NETWORK_LAYERS_STORAGE_KEY) || '{}')).toEqual({
+      blastRadiusArcs: false,
+      cloudRegionsIxps: false,
+      submarineCables: true,
+    });
+
+    // Escape closes popover
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(false);
+    expect(el.querySelector('#globe-layers-popover')).toBeNull();
+  });
+
+  it('hides Layers control when focusMode is true', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.layers-control')).not.toBeNull();
+
+    component.focusMode = true;
+    fixture.detectChanges();
+    expect(el.querySelector('.layers-control')).toBeNull();
+  });
+
+  it('closes Layers popover on outside click and keeps it open on inside click', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const trigger = el.querySelector('.layers-toggle-btn') as HTMLButtonElement;
+    expect(trigger.getAttribute('aria-controls')).toBeNull();
+
+    trigger.click();
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(true);
+    expect(trigger.getAttribute('aria-controls')).toBe('globe-layers-popover');
+
+    const popover = el.querySelector('#globe-layers-popover') as HTMLElement;
+    popover.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(true);
+
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(false);
+    expect(el.querySelector('#globe-layers-popover')).toBeNull();
+    expect(trigger.getAttribute('aria-controls')).toBeNull();
   });
 });

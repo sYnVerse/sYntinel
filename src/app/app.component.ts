@@ -1,13 +1,21 @@
 import {
   ChangeDetectorRef,
   Component,
+  ElementRef,
   HostBinding,
+  HostListener,
   OnDestroy,
   OnInit,
   ViewChild,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { GlobeViewComponent } from './globe-view/globe-view.component';
+import {
+  countActiveNetworkLayers,
+  loadGlobeNetworkLayers,
+  saveGlobeNetworkLayers,
+  type GlobeNetworkLayers,
+} from './globe-view/network-layers';
 import type { GlobeOutagePoint } from './outage.models';
 import { OutageSidebarComponent } from './outage-sidebar/outage-sidebar.component';
 
@@ -32,9 +40,43 @@ const PORTABLE_UI_MEDIA_QUERY =
 })
 export class AppComponent implements OnInit, OnDestroy {
   @ViewChild(OutageSidebarComponent) private outageSidebar?: OutageSidebarComponent;
+  @ViewChild('layersControl') private layersControlRef?: ElementRef<HTMLElement>;
 
   private focusTransitionClearId: ReturnType<typeof setTimeout> | null = null;
   private portableUiMql: MediaQueryList | null = null;
+
+  networkLayers: GlobeNetworkLayers = loadGlobeNetworkLayers();
+  layersMenuOpen = false;
+
+  get activeLayersCount(): number {
+    return countActiveNetworkLayers(this.networkLayers);
+  }
+
+  readonly layerOptions: ReadonlyArray<{
+    key: keyof GlobeNetworkLayers;
+    label: string;
+    detail: string;
+    accent: string;
+  }> = [
+    {
+      key: 'blastRadiusArcs',
+      label: 'Blast-Radius Arcs',
+      detail: 'Dependency paths from degraded providers',
+      accent: '#f87171',
+    },
+    {
+      key: 'cloudRegionsIxps',
+      label: 'Cloud Regions & IXPs',
+      detail: 'AWS, GCP, Azure hubs & major exchanges',
+      accent: '#a78bfa',
+    },
+    {
+      key: 'submarineCables',
+      label: 'Submarine Cables',
+      detail: 'Major undersea fiber backbone routes',
+      accent: '#22d3ee',
+    },
+  ];
 
   private readonly onPortableUiChange = (): void => {
     if (!this.portableUiMql) {
@@ -146,6 +188,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const runToggle = (): void => {
       this.focusMode = !this.focusMode;
       if (this.focusMode) {
+        this.layersMenuOpen = false;
         this.panelCloseAnimationStarted = false;
         if (this.selectedOutage) {
           this.sidebarInsetPx = 0;
@@ -195,6 +238,36 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  toggleLayersMenu(): void {
+    this.layersMenuOpen = !this.layersMenuOpen;
+  }
+
+  toggleNetworkLayer(key: keyof GlobeNetworkLayers): void {
+    this.networkLayers = {
+      ...this.networkLayers,
+      [key]: !this.networkLayers[key],
+    };
+    saveGlobeNetworkLayers(this.networkLayers);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.layersMenuOpen) {
+      this.layersMenuOpen = false;
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.layersMenuOpen) return;
+    const target = event.target as Node | null;
+    if (!target) return;
+    const host = this.layersControlRef?.nativeElement;
+    if (host && !host.contains(target)) {
+      this.layersMenuOpen = false;
+    }
+  }
+
   onOutagesCatalog(event: { outages: GlobeOutagePoint[]; mode: 'live' | 'simulated' | 'unavailable'; provider: string }): void {
     this.allOutages = event.outages;
     this.apiMode = event.mode;
@@ -224,6 +297,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.initialOutageQuery = rawOutage?.trim() ? rawOutage.trim() : null;
     this.focusMode = parseFocusQueryParam(u.searchParams.get('focus'));
     if (this.focusMode) {
+      this.layersMenuOpen = false;
       this.panelCloseAnimationStarted = false;
       if (this.selectedOutage) {
         this.sidebarInsetPx = 0;
