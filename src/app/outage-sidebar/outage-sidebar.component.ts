@@ -7,6 +7,7 @@ import {
   NgZone,
   OnChanges,
   OnDestroy,
+  OnInit,
   Output,
   SimpleChanges,
   ViewChild,
@@ -22,7 +23,7 @@ import type { GlobeOutagePoint } from '../outage.models';
   templateUrl: './outage-sidebar.component.html',
   styleUrl: './outage-sidebar.component.css',
 })
-export class OutageSidebarComponent implements AfterViewInit, OnChanges, OnDestroy {
+export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges, OnDestroy {
   private static readonly slideMs = 380;
   private static readonly mobileSidebarMaxCssPx = 768;
 
@@ -128,8 +129,11 @@ export class OutageSidebarComponent implements AfterViewInit, OnChanges, OnDestr
     });
   };
 
-  ngAfterViewInit(): void {
+  ngOnInit(): void {
     this.setupMobileSidebarLayoutListener();
+  }
+
+  ngAfterViewInit(): void {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         this.panelOpen = true;
