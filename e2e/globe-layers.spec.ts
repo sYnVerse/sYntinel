@@ -53,6 +53,17 @@ test.describe('Network-engineer globe layers control', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#globe-layers-popover')).toBeHidden();
 
+    // Toggle a layer back off and verify aria-checked and badge decrement
+    await layersBtn.click();
+    await expect(popover).toBeVisible();
+    await popover.getByRole('switch', { name: /Submarine Cables/ }).click();
+    await expect(popover.getByRole('switch', { name: /Submarine Cables/ })).toHaveAttribute('aria-checked', 'false');
+    await expect(layersBtn.locator('.layers-toggle-btn__badge')).toHaveText('2');
+
+    // Dismiss with outside click
+    await page.locator('.site-title').click({ force: true });
+    await expect(popover).toBeHidden();
+
     // Entering Focus Mode hides the Layers control
     await page.getByRole('button', { name: 'Enter Focus mode' }).click();
     await expect(page.locator('.layers-control')).toBeHidden();
@@ -61,6 +72,6 @@ test.describe('Network-engineer globe layers control', () => {
     // Exiting Focus Mode restores it with persisted badge
     await page.getByRole('button', { name: 'Exit Focus mode' }).click();
     await expect(layersBtn).toBeVisible();
-    await expect(layersBtn.locator('.layers-toggle-btn__badge')).toHaveText('3');
+    await expect(layersBtn.locator('.layers-toggle-btn__badge')).toHaveText('2');
   });
 });

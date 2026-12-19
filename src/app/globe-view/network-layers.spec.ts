@@ -228,6 +228,57 @@ describe('network-layers', () => {
     expect(arcs.every((a) => a.severity === 'degraded')).toBe(true);
   });
 
+  it('does not treat regional IODA alerts as global DNS core providers', () => {
+    const outages = [
+      makeOutage({
+        id: 'ioda-regional-1',
+        service: 'ioda-bgp',
+        title: 'Example ISP (DE)',
+        platform: 'ioda',
+        status: 'down',
+        latitude: 51.16,
+        longitude: 10.45,
+      }),
+      makeOutage({
+        id: 'slack',
+        service: 'slack',
+        title: 'Slack',
+        status: 'degraded',
+        latitude: 51.5,
+        longitude: -0.12,
+      }),
+    ];
+
+    expect(buildBlastRadiusArcs(outages)).toEqual([]);
+  });
+
+  it('does not emit duplicate opposite-direction arcs between two down core providers', () => {
+    const outages = [
+      makeOutage({
+        id: 'aws',
+        service: 'aws',
+        title: 'AWS us-east-1',
+        status: 'down',
+        latitude: 38.03,
+        longitude: -78.5,
+      }),
+      makeOutage({
+        id: 'cloudflare',
+        service: 'cloudflare',
+        title: 'Cloudflare',
+        status: 'down',
+        latitude: 30.26,
+        longitude: -97.74,
+      }),
+    ];
+
+    const arcs = buildBlastRadiusArcs(outages);
+    expect(arcs).toHaveLength(1);
+    const pairKeys = new Set(arcs.map((a) => `${a.sourceLabel}->${a.targetLabel}`));
+    const reversePair = `${arcs[0]!.targetLabel}->${arcs[0]!.sourceLabel}`;
+    expect(pairKeys.has(reversePair)).toBe(false);
+  });
+
   it('escapes HTML special characters for globe tooltips', () => {
     expect(escapeHtml('<script>"test" & \'x\'</script>')).toBe(
       '&lt;script&gt;&quot;test&quot; &amp; &#39;x&#39;&lt;/script&gt;',

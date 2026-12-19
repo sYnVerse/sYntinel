@@ -212,7 +212,11 @@
 />
 
 @if (!focusMode) {
-  <div #layersControl class="layers-control">
+  <div
+    #layersControl
+    class="layers-control"
+    [class.layers-control--inset-snap]="sidebarPanelResizing"
+  >
     @if (layersMenuOpen) {
       <div
         id="globe-layers-popover"
@@ -222,7 +226,7 @@
       >
         <div class="layers-popover__header">
           <span class="layers-popover__title">Network Layers</span>
-          <span class="layers-popover__meta">{{ activeLayersCount }}/3 active</span>
+          <span class="layers-popover__meta">{{ activeLayersCount }}/{{ layerOptions.length }} active</span>
         </div>
         <div class="layers-popover__list">
           @for (opt of layerOptions; track opt.key) {
@@ -259,7 +263,7 @@
       [class.layers-toggle-btn--open]="layersMenuOpen"
       [class.layers-toggle-btn--active]="activeLayersCount > 0"
       [attr.aria-expanded]="layersMenuOpen"
-      aria-controls="globe-layers-popover"
+      [attr.aria-controls]="layersMenuOpen ? 'globe-layers-popover' : null"
       aria-label="Globe layers"
       (click)="toggleLayersMenu()"
     >

@@ -242,10 +242,6 @@ export class AppComponent implements OnInit, OnDestroy {
     this.layersMenuOpen = !this.layersMenuOpen;
   }
 
-  closeLayersMenu(): void {
-    this.layersMenuOpen = false;
-  }
-
   toggleNetworkLayer(key: keyof GlobeNetworkLayers): void {
     this.networkLayers = {
       ...this.networkLayers,

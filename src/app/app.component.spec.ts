@@ -315,4 +315,28 @@ describe('AppComponent', () => {
     fixture.detectChanges();
     expect(el.querySelector('.layers-control')).toBeNull();
   });
+
+  it('closes Layers popover on outside click and keeps it open on inside click', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const trigger = el.querySelector('.layers-toggle-btn') as HTMLButtonElement;
+    expect(trigger.getAttribute('aria-controls')).toBeNull();
+
+    trigger.click();
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(true);
+    expect(trigger.getAttribute('aria-controls')).toBe('globe-layers-popover');
+
+    const popover = el.querySelector('#globe-layers-popover') as HTMLElement;
+    popover.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(true);
+
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.layersMenuOpen).toBe(false);
+    expect(el.querySelector('#globe-layers-popover')).toBeNull();
+    expect(trigger.getAttribute('aria-controls')).toBeNull();
+  });
 });

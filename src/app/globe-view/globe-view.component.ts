@@ -273,7 +273,10 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       });
     }
     if (changes['networkLayers']) {
-      this.syncNetworkLayers();
+      this.syncChangedNetworkLayers(
+        changes['networkLayers'].previousValue as GlobeNetworkLayers | undefined,
+        changes['networkLayers'].currentValue as GlobeNetworkLayers,
+      );
     }
     if (changes['currentSimulation'] && !changes['currentSimulation'].firstChange) {
       void this.fetchAndApplyOutages(false);
@@ -395,7 +398,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     if (!response) {
       if (isInitial) this.outagesInitialFetchCompleted = true;
       this.outagePoints = [];
-      if (this.globe) {
+      if (this.globe && this.networkLayers.blastRadiusArcs && !this.focusMode) {
         this.applyBlastRadiusArcsLayer(this.globe);
       }
       this.ngZone.run(() => this.outagesCatalogChange.emit({
@@ -420,7 +423,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     }));
     if (this.globe) {
       this.refreshMapMarkersOnGlobe();
-      this.applyBlastRadiusArcsLayer(this.globe);
+      if (this.networkLayers.blastRadiusArcs && !this.focusMode) {
+        this.applyBlastRadiusArcsLayer(this.globe);
+      }
       this.syncSelectedMapFocus();
     }
     this.tryEmitInitialOutageQuery();
@@ -629,9 +634,30 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private syncNetworkLayers(): void {
     if (!this.globe) return;
-    this.applyGeoLayers(this.globe);
+    this.applyCountryPolygonsLayer(this.globe);
+    this.applyPathsLayer(this.globe);
     this.applyCloudRegionsLayer(this.globe);
     this.applyBlastRadiusArcsLayer(this.globe);
+  }
+
+  private syncChangedNetworkLayers(
+    previous: GlobeNetworkLayers | undefined,
+    current: GlobeNetworkLayers,
+  ): void {
+    if (!this.globe) return;
+    if (!previous) {
+      this.syncNetworkLayers();
+      return;
+    }
+    if (previous.submarineCables !== current.submarineCables) {
+      this.applyPathsLayer(this.globe);
+    }
+    if (previous.cloudRegionsIxps !== current.cloudRegionsIxps) {
+      this.applyCloudRegionsLayer(this.globe);
+    }
+    if (previous.blastRadiusArcs !== current.blastRadiusArcs) {
+      this.applyBlastRadiusArcsLayer(this.globe);
+    }
   }
 
   private applyFocusGlobeBrightness(): void {
@@ -676,8 +702,18 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     }
   }
 
-  private applyGeoLayers(globe: GlobeInstance): void {
+  private applyCountryPolygonsLayer(globe: GlobeInstance): void {
     const feats = this.focusMode ? [] : (this.countryFeatures ?? []);
+    globe
+      .polygonsData(feats)
+      .polygonAltitude(() => 0.0015)
+      .polygonCapColor(() => 'rgba(0,0,0,0)')
+      .polygonSideColor(() => 'rgba(0,0,0,0)')
+      .polygonStrokeColor(() => null)
+      .polygonsTransitionDuration(0);
+  }
+
+  private applyPathsLayer(globe: GlobeInstance): void {
     const borders: GlobePathDatum[] = this.focusMode ? [] : (this.borderPaths ?? []);
     const cables: GlobePathDatum[] =
       !this.focusMode && this.networkLayers.submarineCables
@@ -690,12 +726,6 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
         : [];
     const paths: GlobePathDatum[] = [...borders, ...cables];
     globe
-      .polygonsData(feats)
-      .polygonAltitude(() => 0.0015)
-      .polygonCapColor(() => 'rgba(0,0,0,0)')
-      .polygonSideColor(() => 'rgba(0,0,0,0)')
-      .polygonStrokeColor(() => null)
-      .polygonsTransitionDuration(0)
       .pathsData(paths)
       .pathPoints('pnts')
       .pathPointLat((p: [number, number]) => p[0])

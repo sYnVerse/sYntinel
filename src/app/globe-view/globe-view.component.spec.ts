@@ -388,4 +388,56 @@ describe('GlobeViewComponent', () => {
     expect(state.arcs).toEqual([]);
     expect(state.paths).toEqual([]);
   });
+
+  it('only updates the specific globe layer that changed in networkLayers', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    const { mock } = createGlobeMock();
+    internals.globe = mock;
+
+    const polygonsData = mock['polygonsData'] as ReturnType<typeof vi.fn>;
+    const pathsData = mock['pathsData'] as ReturnType<typeof vi.fn>;
+    const pointsData = mock['pointsData'] as ReturnType<typeof vi.fn>;
+    const arcsData = mock['arcsData'] as ReturnType<typeof vi.fn>;
+
+    const base = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: false };
+    const withPoints = { ...base, cloudRegionsIxps: true };
+    component.networkLayers = withPoints;
+    component.ngOnChanges({
+      networkLayers: new SimpleChange(base, withPoints, false),
+    });
+    expect(pointsData).toHaveBeenCalledTimes(1);
+    expect(polygonsData).not.toHaveBeenCalled();
+    expect(pathsData).not.toHaveBeenCalled();
+    expect(arcsData).not.toHaveBeenCalled();
+
+    polygonsData.mockClear();
+    pathsData.mockClear();
+    pointsData.mockClear();
+    arcsData.mockClear();
+
+    const withArcs = { ...withPoints, blastRadiusArcs: true };
+    component.networkLayers = withArcs;
+    component.ngOnChanges({
+      networkLayers: new SimpleChange(withPoints, withArcs, false),
+    });
+    expect(arcsData).toHaveBeenCalledTimes(1);
+    expect(polygonsData).not.toHaveBeenCalled();
+    expect(pathsData).not.toHaveBeenCalled();
+    expect(pointsData).not.toHaveBeenCalled();
+
+    polygonsData.mockClear();
+    pathsData.mockClear();
+    pointsData.mockClear();
+    arcsData.mockClear();
+
+    const withCables = { ...withArcs, submarineCables: true };
+    component.networkLayers = withCables;
+    component.ngOnChanges({
+      networkLayers: new SimpleChange(withArcs, withCables, false),
+    });
+    expect(pathsData).toHaveBeenCalledTimes(1);
+    expect(polygonsData).not.toHaveBeenCalled();
+    expect(pointsData).not.toHaveBeenCalled();
+    expect(arcsData).not.toHaveBeenCalled();
+  });
 });

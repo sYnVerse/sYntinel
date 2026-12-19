@@ -138,7 +138,7 @@ export interface SubmarineCable {
 }
 
 /**
- * Curated major undersea fiber systems with simplified waypoints (~165 vertices total)
+ * Curated major undersea fiber systems with simplified waypoints (134 vertices total)
  * to keep globe rendering lightweight at 60fps on desktop and mobile.
  */
 export const SUBMARINE_CABLES: readonly SubmarineCable[] = [
@@ -442,7 +442,7 @@ function matchInfraProvider(outage: GlobeOutagePoint): InfraProviderKey | null {
   if (haystack.includes('cloudflare') || haystack.includes('1.1.1.1')) return 'cloudflare';
   if (/\baws\b/.test(haystack) || haystack.includes('amazon') || haystack.includes('route53') || haystack.includes('route 53')) return 'aws';
   if (/\bgcp\b/.test(haystack) || haystack.includes('google cloud') || haystack.includes('bigquery')) return 'gcp';
-  if (/\bdns\b/.test(haystack) || haystack.includes('nameserver') || haystack.includes('ioda')) return 'dns';
+  if (/\bdns\b/.test(haystack) || haystack.includes('nameserver')) return 'dns';
   if (haystack.includes('azure')) return 'azure';
   if (haystack.includes('github')) return 'github';
   if (haystack.includes('twilio')) return 'twilio';
@@ -547,6 +547,7 @@ export function buildBlastRadiusArcs(outages: readonly GlobeOutagePoint[]): Blas
       if (target.markerId === source.markerId) continue;
       const targetKey = matchInfraProvider(target);
       if (targetKey === key) continue;
+      if (seenPairs.has(`${target.markerId}->${source.markerId}`)) continue;
       tryAddArc(source, target);
     }
   }
