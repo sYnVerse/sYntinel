@@ -43,6 +43,7 @@ export class OutageSidebarComponent implements AfterViewInit, OnChanges, OnDestr
     if (this.appMode === 'loading') return 'Loading';
     if (this.appMode === 'unavailable') return 'API Unavailable';
     if (this.appMode === 'simulated') return 'Simulation Mode';
+    if (this.apiProvider === 'public-feeds') return 'Live: Global Feeds';
     return `Live: ${this.apiProvider.toUpperCase()}`;
   }
 

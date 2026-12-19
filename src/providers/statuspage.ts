@@ -1,0 +1,278 @@
+import type { OutageDto } from '../app/outage.models';
+import { applyJitter, geolocateFromText } from '../geolocation';
+import { getThumbnailUrl, statusToColor, truncateText, type OutageStatus } from './icons';
+
+export interface StatuspageProvider {
+  slug: string;
+  name: string;
+  summaryUrl: string;
+  statusPageUrl: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface StatuspageIncidentUpdate {
+  body?: string;
+  status?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface StatuspageIncident {
+  id?: string;
+  name?: string;
+  status?: string;
+  shortlink?: string;
+  created_at?: string;
+  updated_at?: string;
+  resolved_at?: string | null;
+  incident_updates?: StatuspageIncidentUpdate[];
+}
+
+export interface StatuspageComponent {
+  name?: string;
+  status?: string;
+}
+
+export interface StatuspageSummary {
+  page?: {
+    updated_at?: string;
+    url?: string;
+  };
+  status?: {
+    indicator?: string;
+    description?: string;
+  };
+  components?: StatuspageComponent[];
+  incidents?: StatuspageIncident[];
+}
+
+export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
+  {
+    slug: 'github',
+    name: 'GitHub',
+    summaryUrl: 'https://www.githubstatus.com/api/v2/summary.json',
+    statusPageUrl: 'https://www.githubstatus.com',
+    latitude: 37.7749,
+    longitude: -122.4194,
+  },
+  {
+    slug: 'cloudflare',
+    name: 'Cloudflare',
+    summaryUrl: 'https://www.cloudflarestatus.com/api/v2/summary.json',
+    statusPageUrl: 'https://www.cloudflarestatus.com',
+    latitude: 37.7786,
+    longitude: -122.3917,
+  },
+  {
+    slug: 'openai',
+    name: 'OpenAI',
+    summaryUrl: 'https://status.openai.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.openai.com',
+    latitude: 37.7624,
+    longitude: -122.4348,
+  },
+  {
+    slug: 'anthropic',
+    name: 'Anthropic',
+    summaryUrl: 'https://status.anthropic.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.anthropic.com',
+    latitude: 37.7915,
+    longitude: -122.4014,
+  },
+  {
+    slug: 'vercel',
+    name: 'Vercel',
+    summaryUrl: 'https://www.vercel-status.com/api/v2/summary.json',
+    statusPageUrl: 'https://www.vercel-status.com',
+    latitude: 37.7897,
+    longitude: -122.4014,
+  },
+  {
+    slug: 'discord',
+    name: 'Discord',
+    summaryUrl: 'https://discordstatus.com/api/v2/summary.json',
+    statusPageUrl: 'https://discordstatus.com',
+    latitude: 37.7790,
+    longitude: -122.4150,
+  },
+  {
+    slug: 'stripe',
+    name: 'Stripe',
+    summaryUrl: 'https://status.stripe.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.stripe.com',
+    latitude: 53.3498,
+    longitude: -6.2603,
+  },
+  {
+    slug: 'datadog',
+    name: 'Datadog',
+    summaryUrl: 'https://status.datadoghq.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.datadoghq.com',
+    latitude: 40.7561,
+    longitude: -73.9896,
+  },
+  {
+    slug: 'zoom',
+    name: 'Zoom',
+    summaryUrl: 'https://status.zoom.us/api/v2/summary.json',
+    statusPageUrl: 'https://status.zoom.us',
+    latitude: 37.3382,
+    longitude: -121.8863,
+  },
+  {
+    slug: 'twilio',
+    name: 'Twilio',
+    summaryUrl: 'https://status.twilio.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.twilio.com',
+    latitude: 37.7898,
+    longitude: -122.3970,
+  },
+  {
+    slug: 'linear',
+    name: 'Linear',
+    summaryUrl: 'https://linearstatus.com/api/v2/summary.json',
+    statusPageUrl: 'https://linearstatus.com',
+    latitude: 37.7749,
+    longitude: -122.4194,
+  },
+  {
+    slug: 'reddit',
+    name: 'Reddit',
+    summaryUrl: 'https://www.redditstatus.com/api/v2/summary.json',
+    statusPageUrl: 'https://www.redditstatus.com',
+    latitude: 37.7767,
+    longitude: -122.4168,
+  },
+];
+
+const RESOLVED_INCIDENT_STATUSES = new Set(['resolved', 'postmortem']);
+const HEALTHY_COMPONENT_STATUSES = new Set(['operational', 'unknown', '']);
+
+function mapIndicatorToStatus(indicator?: string): OutageStatus {
+  const normalized = (indicator ?? '').trim().toLowerCase();
+  if (normalized === 'major' || normalized === 'critical') return 'down';
+  if (normalized === 'minor' || normalized === 'maintenance') return 'degraded';
+  return 'up';
+}
+
+function getLatestActiveIncident(incidents: unknown): StatuspageIncident | null {
+  if (!Array.isArray(incidents)) {
+    return null;
+  }
+
+  const active = incidents.filter((item): item is StatuspageIncident => {
+    if (!item || typeof item !== 'object') return false;
+    const inc = item as StatuspageIncident;
+    if (inc.resolved_at) return false;
+    const status = typeof inc.status === 'string' ? inc.status.trim().toLowerCase() : '';
+    return !RESOLVED_INCIDENT_STATUSES.has(status);
+  });
+
+  if (active.length === 0) {
+    return null;
+  }
+
+  active.sort((a, b) => {
+    const timeA = Date.parse(a.updated_at || a.created_at || '') || 0;
+    const timeB = Date.parse(b.updated_at || b.created_at || '') || 0;
+    return timeB - timeA;
+  });
+
+  return active[0] ?? null;
+}
+
+function findAffectedComponentLocation(components: unknown) {
+  if (!Array.isArray(components)) {
+    return null;
+  }
+
+  for (const item of components) {
+    if (!item || typeof item !== 'object') continue;
+    const comp = item as StatuspageComponent;
+    const compStatus = typeof comp.status === 'string' ? comp.status.trim().toLowerCase() : '';
+    if (HEALTHY_COMPONENT_STATUSES.has(compStatus)) continue;
+    if (typeof comp.name !== 'string' || !comp.name.trim()) continue;
+    const located = geolocateFromText(comp.name);
+    if (located) {
+      return located;
+    }
+  }
+
+  return null;
+}
+
+export function parseStatuspageSummary(
+  provider: StatuspageProvider,
+  json: unknown,
+  latencyMs: number,
+): OutageDto {
+  const data: StatuspageSummary =
+    json && typeof json === 'object' && !Array.isArray(json)
+      ? (json as StatuspageSummary)
+      : {};
+
+  const status = mapIndicatorToStatus(data.status?.indicator);
+  const color = statusToColor(status);
+  const activeIncident = getLatestActiveIncident(data.incidents);
+
+  let description: string;
+  let link = provider.statusPageUrl;
+
+  if (activeIncident) {
+    const name = typeof activeIncident.name === 'string' ? activeIncident.name.trim() : '';
+    const firstUpdate = Array.isArray(activeIncident.incident_updates)
+      ? activeIncident.incident_updates[0]
+      : undefined;
+    const updateBody = typeof firstUpdate?.body === 'string' ? firstUpdate.body.trim() : '';
+
+    if (name && updateBody) {
+      description = truncateText(`${name}: ${updateBody}`, 280);
+    } else if (name) {
+      description = truncateText(name, 280);
+    } else if (updateBody) {
+      description = truncateText(updateBody, 280);
+    } else {
+      description = truncateText(data.status?.description || 'Active incident reported.', 280);
+    }
+
+    if (typeof activeIncident.shortlink === 'string' && activeIncident.shortlink.trim()) {
+      link = activeIncident.shortlink.trim();
+    }
+  } else {
+    const rawDesc =
+      typeof data.status?.description === 'string' && data.status.description.trim()
+        ? data.status.description
+        : status === 'up'
+          ? 'All Systems Operational'
+          : status === 'degraded'
+            ? 'Partial system degradation detected.'
+            : 'Major outage reported.';
+    description = truncateText(rawDesc, 280);
+  }
+
+  const loc =
+    findAffectedComponentLocation(data.components) ??
+    applyJitter(provider.latitude, provider.longitude, 35);
+
+  const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
+  const parsedUpdated =
+    typeof data.page?.updated_at === 'string' ? Date.parse(data.page.updated_at) : NaN;
+  const timestamp = Number.isFinite(parsedUpdated) ? parsedUpdated : Date.now();
+
+  return {
+    id: `statuspage-${provider.slug}`,
+    title: provider.name,
+    description,
+    link,
+    thumbnail: getThumbnailUrl(provider.slug, color),
+    latencyMs: safeLatency,
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+    uncertaintyKm: loc.uncertaintyKm ?? 35,
+    platform: 'statuspage',
+    status,
+    service: provider.slug,
+    timestamp,
+  };
+}

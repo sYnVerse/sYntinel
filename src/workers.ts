@@ -1,7 +1,15 @@
-import { 
-  geolocateFromText, 
-  applyJitter 
+import type { OutageDto } from './app/outage.models';
+import {
+  geolocateFromText,
+  applyJitter,
 } from './geolocation';
+import { getLogoForName, getThumbnailUrl, statusToColor } from './providers/icons';
+import { fetchPublicFeeds } from './providers/public-feeds';
+
+export type { OutageDto } from './app/outage.models';
+
+const PUBLIC_FEEDS_CACHE_URL = 'https://syntinel.internal/api/outages/public-feeds';
+const PUBLIC_FEEDS_CACHE_TTL_SECONDS = 60;
 
 export interface Env {
   PINGDOM_API_KEY?: string;
@@ -22,22 +30,6 @@ function resolveMonitoringCredentials(env: Env): {
     statusGator:
       env.STATUSGATOR_API_KEY?.trim() || env.STATUSGATOR_API_TOKEN?.trim() || undefined,
   };
-}
-
-export interface OutageDto {
-  id: string;
-  title: string;
-  description: string;
-  link: string;
-  thumbnail: string;
-  latencyMs: number;
-  latitude: number;
-  longitude: number;
-  uncertaintyKm?: number | null;
-  platform: string;
-  status: 'down' | 'degraded' | 'up';
-  service: string;
-  timestamp: number;
 }
 
 const MOCK_SERVICES = [
@@ -75,7 +67,7 @@ export default {
     // API Routing
     if (url.pathname === '/api/outages') {
       const simulateParam = url.searchParams.get('simulate') || 'none';
-      const response = await handleGetOutages(env, simulateParam);
+      const response = await handleGetOutages(env, simulateParam, ctx);
       return addCorsHeaders(response, origin);
     }
 
@@ -102,48 +94,92 @@ function addCorsHeaders(response: Response, origin: string): Response {
   });
 }
 
-async function handleGetOutages(env: Env, simulateParam: string): Promise<Response> {
-  let outages: OutageDto[] = [];
-  let fetchSuccessful = false;
-  const credentials = resolveMonitoringCredentials(env);
+function getDefaultCache(): Cache | null {
+  if (typeof caches !== 'undefined' && 'default' in caches) {
+    return (caches as unknown as { default: Cache }).default;
+  }
+  return null;
+}
 
-  // Check if real API integrations are configured
-  if (credentials.pingdom) {
-    try {
-      outages = await fetchPingdomOutages(credentials.pingdom);
-      fetchSuccessful = true;
-    } catch (err) {
-      console.error('Failed to fetch Pingdom outages, falling back:', err);
-    }
-  } else if (credentials.statusGator) {
-    try {
-      outages = await fetchStatusGatorOutages(credentials.statusGator);
-      fetchSuccessful = true;
-    } catch (err) {
-      console.error('Failed to fetch StatusGator outages, falling back:', err);
+async function fetchCachedPublicFeeds(ctx: ExecutionContext): Promise<Response> {
+  const cache = getDefaultCache();
+  const cacheKey = new Request(PUBLIC_FEEDS_CACHE_URL, { method: 'GET' });
+
+  if (cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return cached;
     }
   }
 
-  const hasKeys = !!(credentials.pingdom || credentials.statusGator);
-  const isSimulation = !hasKeys || simulateParam !== 'none' || !fetchSuccessful;
+  const outages = await fetchPublicFeeds();
+  const response = new Response(JSON.stringify(outages), {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': `public, max-age=${PUBLIC_FEEDS_CACHE_TTL_SECONDS}`,
+      'X-sYntinel-Mode': 'live',
+      'X-sYntinel-Provider': 'public-feeds',
+    },
+  });
 
-  if (isSimulation) {
-    outages = generateSimulatedOutages(simulateParam);
+  if (cache) {
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
   }
 
-  const activeMode = isSimulation ? 'simulated' : 'live';
-  const activeProvider = isSimulation 
-    ? 'simulated' 
-    : (credentials.pingdom ? 'pingdom' : 'statusgator');
+  return response;
+}
 
+function buildJsonResponse(
+  outages: OutageDto[],
+  mode: 'live' | 'simulated',
+  provider: string,
+  maxAgeSeconds = 10,
+): Response {
   return new Response(JSON.stringify(outages), {
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=10',
-      'X-sYntinel-Mode': activeMode,
-      'X-sYntinel-Provider': activeProvider
+      'Cache-Control': `public, max-age=${maxAgeSeconds}`,
+      'X-sYntinel-Mode': mode,
+      'X-sYntinel-Provider': provider,
     },
   });
+}
+
+async function handleGetOutages(
+  env: Env,
+  simulateParam: string,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  // 1. Explicit disaster simulation override takes top precedence
+  if (simulateParam !== 'none') {
+    return buildJsonResponse(generateSimulatedOutages(simulateParam), 'simulated', 'simulated');
+  }
+
+  // 2. Paid monitoring providers if credentials are configured
+  const credentials = resolveMonitoringCredentials(env);
+  if (credentials.pingdom) {
+    try {
+      const outages = await fetchPingdomOutages(credentials.pingdom);
+      return buildJsonResponse(outages, 'live', 'pingdom');
+    } catch (err) {
+      console.error('Failed to fetch Pingdom outages, falling back to public feeds:', err);
+    }
+  } else if (credentials.statusGator) {
+    try {
+      const outages = await fetchStatusGatorOutages(credentials.statusGator);
+      return buildJsonResponse(outages, 'live', 'statusgator');
+    } catch (err) {
+      console.error('Failed to fetch StatusGator outages, falling back to public feeds:', err);
+    }
+  }
+
+  // 3. Free live public feeds (Statuspage v2 + GCP Status + IODA), edge-cached for 60s
+  try {
+    return await fetchCachedPublicFeeds(ctx);
+  } catch (err) {
+    console.error('Failed to fetch public feeds, falling back to simulation:', err);
+    return buildJsonResponse(generateSimulatedOutages('none'), 'simulated', 'simulated');
+  }
 }
 
 async function fetchPingdomOutages(apiKey: string): Promise<OutageDto[]> {
@@ -182,7 +218,7 @@ async function fetchPingdomOutages(apiKey: string): Promise<OutageDto[]> {
     const isDown = check.status === 'down';
     const isDegraded = check.status === 'unconfirmed';
     const status: 'down' | 'degraded' | 'up' = isDown ? 'down' : isDegraded ? 'degraded' : 'up';
-    const color = isDown ? 'EF4444' : isDegraded ? 'F59E0B' : '10B981';
+    const color = statusToColor(status);
 
     outages.push({
       id: `pingdom-${check.id}`,
@@ -266,7 +302,7 @@ async function fetchStatusGatorOutages(apiKey: string): Promise<OutageDto[]> {
     const isDown = rawStatus === 'down';
     const isDegraded = rawStatus === 'warn' || rawStatus === 'maintenance';
     const status: 'down' | 'degraded' | 'up' = isDown ? 'down' : isDegraded ? 'degraded' : 'up';
-    const color = isDown ? 'EF4444' : isDegraded ? 'F59E0B' : '10B981';
+    const color = statusToColor(status);
     const logo = getLogoForName(serviceName);
 
     // Geolocation: try name text parsing, then fallback to tech hub with jitter
@@ -321,33 +357,6 @@ async function fetchStatusGatorOutages(apiKey: string): Promise<OutageDto[]> {
   }
 
   return outages;
-}
-
-function getLogoForName(name: string): string {
-  const n = name.toLowerCase();
-  if (n.includes('github')) return 'github';
-  if (n.includes('slack')) return 'slack';
-  if (n.includes('aws') || n.includes('amazon')) return 'amazonaws';
-  if (n.includes('cloudflare')) return 'cloudflare';
-  if (n.includes('openai')) return 'openai';
-  if (n.includes('zoom')) return 'zoom';
-  if (n.includes('vercel')) return 'vercel';
-  if (n.includes('heroku')) return 'heroku';
-  if (n.includes('google')) return 'googlecloud';
-  if (n.includes('microsoft') || n.includes('azure')) return 'microsoftazure';
-  return 'statusgator'; // Fallback generic logo
-}
-
-function getThumbnailUrl(logoName: string, statusColor: string): string {
-  const removedFromSimpleIcons = ['slack', 'amazonaws', 'aws', 'openai', 'heroku'];
-  const name = logoName.toLowerCase();
-  
-  if (removedFromSimpleIcons.includes(name)) {
-    const slug = name === 'amazonaws' ? 'aws' : name;
-    return `https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/${slug}/default.svg`;
-  }
-  
-  return `https://cdn.simpleicons.org/${logoName}/${statusColor}`;
 }
 
 function generateSimulatedOutages(disaster: string): OutageDto[] {
