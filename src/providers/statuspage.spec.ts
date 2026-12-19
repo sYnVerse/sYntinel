@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { parseStatuspageSummary, STATUSPAGE_PROVIDERS } from './statuspage';
 import { getLogoForName, getThumbnailUrl } from './icons';
 
@@ -9,8 +10,8 @@ describe('parseStatuspageSummary', () => {
     const slugs = new Set(STATUSPAGE_PROVIDERS.map((p) => p.slug));
     expect(slugs.size).toBe(12);
     for (const provider of STATUSPAGE_PROVIDERS) {
-      expect(provider.summaryUrl.startsWith('https://')).toBeTrue();
-      expect(provider.summaryUrl.endsWith('/api/v2/summary.json')).toBeTrue();
+      expect(provider.summaryUrl.startsWith('https://')).toBe(true);
+      expect(provider.summaryUrl.endsWith('/api/v2/summary.json')).toBe(true);
     }
   });
 
@@ -73,8 +74,8 @@ describe('parseStatuspageSummary', () => {
 
     expect(dto.status).toBe('down');
     expect(dto.link).toBe('https://stspg.io/newest');
-    expect(dto.description.startsWith('API Outage: Investigating elevated error rates')).toBeTrue();
-    expect(dto.description.endsWith('…')).toBeTrue();
+    expect(dto.description.startsWith('API Outage: Investigating elevated error rates')).toBe(true);
+    expect(dto.description.endsWith('…')).toBe(true);
     expect(dto.description.length).toBeLessThanOrEqual(280);
     expect(dto.timestamp).toBe(Date.parse(updatedAt));
   });
@@ -104,8 +105,8 @@ describe('parseStatuspageSummary', () => {
       expect(dto.status).toBe('up');
       expect(dto.latencyMs).toBe(0);
       expect(dto.link).toBe(github.statusPageUrl);
-      expect(Number.isFinite(dto.latitude)).toBeTrue();
-      expect(Number.isFinite(dto.longitude)).toBeTrue();
+      expect(Number.isFinite(dto.latitude)).toBe(true);
+      expect(Number.isFinite(dto.longitude)).toBe(true);
     }
   });
 
@@ -120,7 +121,7 @@ describe('parseStatuspageSummary', () => {
     expect(getLogoForName('IODA BGP')).toBe('ioda');
 
     expect(getThumbnailUrl('twilio', '10B981')).toContain('thesvg@main/public/icons/twilio/default.svg');
-    expect(getThumbnailUrl('ioda', 'EF4444').startsWith('data:image/svg+xml,')).toBeTrue();
+    expect(getThumbnailUrl('ioda', 'EF4444').startsWith('data:image/svg+xml,')).toBe(true);
     expect(getThumbnailUrl('anthropic', 'F59E0B')).toBe('https://cdn.simpleicons.org/anthropic/F59E0B');
   });
 });

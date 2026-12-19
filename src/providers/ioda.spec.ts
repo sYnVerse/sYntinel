@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { ISO2_CENTROIDS, parseIodaAlerts } from './ioda';
 
 describe('parseIodaAlerts', () => {
@@ -47,7 +48,7 @@ describe('parseIodaAlerts', () => {
     expect(ir.link).toBe('https://ioda.inetintel.cc.gatech.edu/');
     expect(ir.description).toContain('Active Probing');
     expect(ir.description).toContain('Iran');
-    expect(ir.thumbnail.startsWith('data:image/svg+xml,')).toBeTrue();
+    expect(ir.thumbnail.startsWith('data:image/svg+xml,')).toBe(true);
     expect(Math.abs(ir.latitude - ISO2_CENTROIDS['IR'].latitude)).toBeLessThan(2);
 
     const de = out.find((o) => o.id === 'ioda-de')!;

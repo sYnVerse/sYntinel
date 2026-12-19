@@ -119,6 +119,13 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
 
     const panel = page.getByRole('dialog', { name: 'Outage details' });
     await expect(panel).toHaveClass(/panel--open/);
+    // Wait for the 380ms slide-in transform transition to finish so the resize edge is at its resting position.
+    await expect
+      .poll(async () =>
+        panel.evaluate((el) => getComputedStyle(el).transform),
+      )
+      .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+
     const initialBox = await panel.boundingBox();
     expect(initialBox).not.toBeNull();
 

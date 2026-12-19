@@ -81,7 +81,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
   });
 
   describe('simulated mode', () => {
-    it('returns simulated outages with required headers when no API keys are configured', async () => {
+    it('falls back to simulated outages with required headers when no API keys are configured and public feeds fail', async () => {
+      fetchSpy.mockRejectedValue(new Error('network unavailable'));
       const req = makeRequest('/api/outages', {
         origin: 'https://syntinel.example',
       });
@@ -96,7 +97,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         'X-sYntinel-Mode, X-sYntinel-Provider',
       );
       expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://syntinel.example');
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).toHaveBeenCalled();
 
       const body = (await res.json()) as OutageDto[];
       expect(body.length).toBe(11);

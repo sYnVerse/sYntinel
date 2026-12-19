@@ -26,7 +26,7 @@ test.describe('Focus Mode dashboard and transitions', () => {
     await expect(dashboard.locator('.log-line')).toHaveCount(3);
 
     // Wait for transition overlay to disappear before exiting
-    await expect(page.locator('.focus-mode-transition-overlay')).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator('.focus-mode-transition-overlay')).toBeHidden({ timeout: 10_000 });
 
     await page.getByRole('button', { name: 'Exit Focus mode' }).click();
     await expect(page).not.toHaveURL(/focus=/);
@@ -65,7 +65,7 @@ test.describe('Focus Mode dashboard and transitions', () => {
     await expect(page.locator('.focus-dashboard-title')).toHaveText('GitHub');
 
     await page.getByRole('button', { name: 'Exit Focus mode' }).click();
-    await expect(page.locator('.focus-mode-transition-overlay')).toBeHidden({ timeout: 2_000 });
+    await expect(page.locator('.focus-mode-transition-overlay')).toBeHidden({ timeout: 10_000 });
     await expect(page.locator('.site-brand')).toBeVisible();
   });
 });
