@@ -71,6 +71,16 @@ npm run deploy
 
 This runs `ng build --configuration production` followed by `wrangler deploy`.
 
+### Preview URLs
+
+Pushing to a non-production branch or opening a pull request automatically deploys a `*.workers.dev` Preview URL via Cloudflare Workers Builds (`X-Robots-Tag: noindex`), while production remains served only on its custom domain (`workers_dev: false`, `preview_urls: true`).
+
+To manually publish a branch preview from the CLI:
+
+```bash
+npm run deploy:preview
+```
+
 ## API Configuration
 
 sYntinel ships with **live public feeds enabled by default with zero secrets required**. When no paid monitoring tokens are configured, `/api/outages` aggregates Statuspage v2 summaries, Google Cloud Status incidents, and Georgia Tech IODA outage alerts in parallel (edge-cached for 60 seconds via Cloudflare Workers `caches.default`), returning `X-sYntinel-Mode: live` and `X-sYntinel-Provider: public-feeds`.
