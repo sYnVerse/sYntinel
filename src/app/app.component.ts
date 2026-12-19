@@ -150,7 +150,8 @@ export class AppComponent implements OnInit, OnDestroy {
       this.currentSimulation === 'none' &&
       this.apiMode === 'live' &&
       this.focusHistory?.mode === 'live' &&
-      this.focusHistory.totalSamples > 0
+      this.focusHistory.totalSamples > 0 &&
+      this.focusHistory.serviceId === (this.selectedOutage?.id ?? null)
     );
   }
 
@@ -265,6 +266,9 @@ export class AppComponent implements OnInit, OnDestroy {
     const controller = new AbortController();
     this.focusHistoryAbortController = controller;
     const serviceId = this.selectedOutage?.id ?? null;
+    if (this.focusHistory && this.focusHistory.serviceId !== serviceId) {
+      this.focusHistory = null;
+    }
 
     void this.historyService
       .fetchHistory({ serviceId, hours: 24, signal: controller.signal })
@@ -434,16 +438,17 @@ export class AppComponent implements OnInit, OnDestroy {
     this.dataLoaded = true;
     
     // Maintain selection reference if outages list refreshes
+    let fallbackSelected = false;
     if (this.selectedOutage) {
       const match = event.outages.find(o => o.markerId === this.selectedOutage?.markerId);
       if (match) {
         this.selectedOutage = match;
       }
     } else if (this.focusMode) {
-      this.applyFocusFallbackOutageIfNeeded();
+      fallbackSelected = this.applyFocusFallbackOutageIfNeeded();
     }
 
-    if (this.focusMode) {
+    if (this.focusMode && !fallbackSelected) {
       this.refreshFocusHistory();
     }
   }
@@ -510,9 +515,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
 
 
-  private applyFocusFallbackOutageIfNeeded(): void {
+  private applyFocusFallbackOutageIfNeeded(): boolean {
     if (this.selectedOutage || this.allOutages.length === 0) {
-      return;
+      return false;
     }
     for (const key of FOCUS_FALLBACK_OUTAGE_KEYS) {
       const want = key.toLowerCase();
@@ -521,9 +526,10 @@ export class AppComponent implements OnInit, OnDestroy {
       );
       if (hit) {
         this.onOutageSelected(hit);
-        return;
+        return true;
       }
     }
+    return false;
   }
 
   private syncUrlQueryParams(): void {

@@ -369,6 +369,98 @@ describe('OutageSidebarComponent', () => {
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
     });
+
+    it('clears stale Service A live history immediately when switching to Service B while fetch is pending', async () => {
+      const historyService = TestBed.inject(HistoryService);
+      historyService.clearCache();
+
+      let resolveServiceB!: (value: ServiceHistoryResponseDto | null) => void;
+      const serviceBPromise = new Promise<ServiceHistoryResponseDto | null>((resolve) => {
+        resolveServiceB = resolve;
+      });
+
+      const fetchSpy = vi
+        .spyOn(historyService, 'fetchHistory')
+        .mockResolvedValueOnce(
+          makeLiveHistory({
+            serviceId: 'svc-a',
+            uptimePercent: 91.5,
+            transitions: [
+              {
+                id: 1,
+                serviceId: 'svc-a',
+                serviceName: 'Service A',
+                provider: 'public-feeds',
+                previousStatus: 'up',
+                nextStatus: 'down',
+                latencyMs: 2500,
+                summary: 'Service A incident.',
+                transitionedAt: Date.UTC(2026, 11, 19, 11, 50, 0),
+              },
+            ],
+          }),
+        )
+        .mockImplementationOnce(() => serviceBPromise);
+
+      // Load Service A live history
+      fixture.componentRef.setInput('apiMode', 'live');
+      fixture.componentRef.setInput('currentSimulation', 'none');
+      fixture.componentRef.setInput('outage', makeOutage({ id: 'svc-a', title: 'Service A', status: 'down' }));
+      fixture.detectChanges();
+
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(component.hasLiveHistory).toBe(true);
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('91.5% Uptime');
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
+        'Service A incident.',
+      );
+
+      // Switch to Service B while its fetchHistory promise is still pending
+      fixture.componentRef.setInput('outage', makeOutage({ id: 'svc-b', title: 'Service B', status: 'up' }));
+      fixture.detectChanges();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(component.hasLiveHistory).toBe(false);
+      expect(component.serviceHistory).toBeNull();
+      expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
+      expect(el.querySelector('.history-transitions-section')).toBeNull();
+      expect(el.textContent).not.toContain('91.5% Uptime');
+      expect(el.textContent).not.toContain('Service A incident.');
+
+      // Resolve Service B and verify its live history renders
+      resolveServiceB(
+        makeLiveHistory({
+          serviceId: 'svc-b',
+          uptimePercent: 99.8,
+          transitions: [
+            {
+              id: 2,
+              serviceId: 'svc-b',
+              serviceName: 'Service B',
+              provider: 'public-feeds',
+              previousStatus: 'degraded',
+              nextStatus: 'up',
+              latencyMs: 95,
+              summary: 'Service B recovered.',
+              transitionedAt: Date.UTC(2026, 11, 19, 11, 55, 0),
+            },
+          ],
+        }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      expect(component.hasLiveHistory).toBe(true);
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('99.8% Uptime');
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
+        'Service B recovered.',
+      );
+    });
   });
 
   describe('section toggles and simulator controls', () => {

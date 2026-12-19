@@ -165,7 +165,8 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
       this.currentSimulation === 'none' &&
       this.apiMode === 'live' &&
       this.serviceHistory?.mode === 'live' &&
-      this.serviceHistory.totalSamples > 0
+      this.serviceHistory.totalSamples > 0 &&
+      this.serviceHistory.serviceId === (this.outage?.id ?? null)
     );
   }
 
@@ -260,6 +261,9 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     const controller = new AbortController();
     this.historyAbortController = controller;
     const targetServiceId = this.outage.id;
+    if (this.serviceHistory && this.serviceHistory.serviceId !== targetServiceId) {
+      this.serviceHistory = null;
+    }
 
     void this.historyService
       .fetchHistory({ serviceId: targetServiceId, hours: 24, signal: controller.signal })
