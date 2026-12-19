@@ -1,6 +1,12 @@
 import type { OutageDto } from '../app/outage.models';
-import { applyJitter, geolocateFromText } from '../geolocation';
-import { getThumbnailUrl, statusToColor, truncateText, type OutageStatus } from './icons';
+import { geolocateFromText } from '../geolocation';
+import {
+  applyDeterministicJitter,
+  getThumbnailUrl,
+  statusToColor,
+  truncateText,
+  type OutageStatus,
+} from './icons';
 
 export interface StatuspageProvider {
   slug: string;
@@ -61,62 +67,62 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'Cloudflare',
     summaryUrl: 'https://www.cloudflarestatus.com/api/v2/summary.json',
     statusPageUrl: 'https://www.cloudflarestatus.com',
-    latitude: 37.7786,
-    longitude: -122.3917,
+    latitude: 30.2672,
+    longitude: -97.7431,
   },
   {
     slug: 'openai',
     name: 'OpenAI',
     summaryUrl: 'https://status.openai.com/api/v2/summary.json',
     statusPageUrl: 'https://status.openai.com',
-    latitude: 37.7624,
-    longitude: -122.4348,
+    latitude: 47.6062,
+    longitude: -122.3321,
   },
   {
     slug: 'anthropic',
     name: 'Anthropic',
     summaryUrl: 'https://status.anthropic.com/api/v2/summary.json',
-    statusPageUrl: 'https://status.anthropic.com',
-    latitude: 37.7915,
-    longitude: -122.4014,
+    statusPageUrl: 'https://status.claude.com',
+    latitude: 51.5074,
+    longitude: -0.1278,
   },
   {
     slug: 'vercel',
     name: 'Vercel',
     summaryUrl: 'https://www.vercel-status.com/api/v2/summary.json',
     statusPageUrl: 'https://www.vercel-status.com',
-    latitude: 37.7897,
-    longitude: -122.4014,
+    latitude: 52.5200,
+    longitude: 13.4050,
   },
   {
     slug: 'discord',
     name: 'Discord',
     summaryUrl: 'https://discordstatus.com/api/v2/summary.json',
     statusPageUrl: 'https://discordstatus.com',
-    latitude: 37.7790,
-    longitude: -122.4150,
+    latitude: 39.7392,
+    longitude: -104.9903,
   },
   {
-    slug: 'stripe',
-    name: 'Stripe',
-    summaryUrl: 'https://status.stripe.com/api/v2/summary.json',
-    statusPageUrl: 'https://status.stripe.com',
-    latitude: 53.3498,
-    longitude: -6.2603,
+    slug: 'digitalocean',
+    name: 'DigitalOcean',
+    summaryUrl: 'https://status.digitalocean.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.digitalocean.com',
+    latitude: 40.7128,
+    longitude: -74.0060,
   },
   {
-    slug: 'datadog',
-    name: 'Datadog',
-    summaryUrl: 'https://status.datadoghq.com/api/v2/summary.json',
-    statusPageUrl: 'https://status.datadoghq.com',
-    latitude: 40.7561,
-    longitude: -73.9896,
+    slug: 'figma',
+    name: 'Figma',
+    summaryUrl: 'https://status.figma.com/api/v2/summary.json',
+    statusPageUrl: 'https://status.figma.com',
+    latitude: 52.3676,
+    longitude: 4.9041,
   },
   {
     slug: 'zoom',
     name: 'Zoom',
     summaryUrl: 'https://status.zoom.us/api/v2/summary.json',
-    statusPageUrl: 'https://status.zoom.us',
+    statusPageUrl: 'https://www.zoomstatus.com',
     latitude: 37.3382,
     longitude: -121.8863,
   },
@@ -125,24 +131,24 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'Twilio',
     summaryUrl: 'https://status.twilio.com/api/v2/summary.json',
     statusPageUrl: 'https://status.twilio.com',
-    latitude: 37.7898,
-    longitude: -122.3970,
+    latitude: 53.3498,
+    longitude: -6.2603,
   },
   {
     slug: 'linear',
     name: 'Linear',
     summaryUrl: 'https://linearstatus.com/api/v2/summary.json',
     statusPageUrl: 'https://linearstatus.com',
-    latitude: 37.7749,
-    longitude: -122.4194,
+    latitude: 59.3293,
+    longitude: 18.0686,
   },
   {
     slug: 'reddit',
     name: 'Reddit',
     summaryUrl: 'https://www.redditstatus.com/api/v2/summary.json',
     statusPageUrl: 'https://www.redditstatus.com',
-    latitude: 37.7767,
-    longitude: -122.4168,
+    latitude: 41.8781,
+    longitude: -87.6298,
   },
 ];
 
@@ -193,9 +199,9 @@ function findAffectedComponentLocation(components: unknown) {
     const compStatus = typeof comp.status === 'string' ? comp.status.trim().toLowerCase() : '';
     if (HEALTHY_COMPONENT_STATUSES.has(compStatus)) continue;
     if (typeof comp.name !== 'string' || !comp.name.trim()) continue;
-    const located = geolocateFromText(comp.name);
+    const located = geolocateFromText(comp.name, { jitter: false });
     if (located) {
-      return located;
+      return applyDeterministicJitter(located.latitude, located.longitude, 2.5, `statuspage-comp-${comp.name}`);
     }
   }
 
@@ -212,9 +218,12 @@ export function parseStatuspageSummary(
       ? (json as StatuspageSummary)
       : {};
 
-  const status = mapIndicatorToStatus(data.status?.indicator);
-  const color = statusToColor(status);
   const activeIncident = getLatestActiveIncident(data.incidents);
+  let status = mapIndicatorToStatus(data.status?.indicator);
+  if (activeIncident && status === 'up') {
+    status = 'degraded';
+  }
+  const color = statusToColor(status);
 
   let description: string;
   let link = provider.statusPageUrl;
@@ -253,7 +262,7 @@ export function parseStatuspageSummary(
 
   const loc =
     findAffectedComponentLocation(data.components) ??
-    applyJitter(provider.latitude, provider.longitude, 35);
+    applyDeterministicJitter(provider.latitude, provider.longitude, 35, `statuspage-${provider.slug}`);
 
   const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
   const parsedUpdated =

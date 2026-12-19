@@ -106,9 +106,13 @@ async function fetchCachedPublicFeeds(ctx: ExecutionContext): Promise<Response> 
   const cacheKey = new Request(PUBLIC_FEEDS_CACHE_URL, { method: 'GET' });
 
   if (cache) {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      return cached;
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        return cached;
+      }
+    } catch (err) {
+      console.warn('Public feeds cache.match failed:', err);
     }
   }
 
@@ -123,7 +127,16 @@ async function fetchCachedPublicFeeds(ctx: ExecutionContext): Promise<Response> 
   });
 
   if (cache) {
-    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    try {
+      const putPromise = cache.put(cacheKey, response.clone()).catch((err) => {
+        console.warn('Public feeds cache.put failed:', err);
+      });
+      if (typeof ctx?.waitUntil === 'function') {
+        ctx.waitUntil(putPromise);
+      }
+    } catch (err) {
+      console.warn('Public feeds cache.put failed:', err);
+    }
   }
 
   return response;
@@ -162,9 +175,10 @@ async function handleGetOutages(
       const outages = await fetchPingdomOutages(credentials.pingdom);
       return buildJsonResponse(outages, 'live', 'pingdom');
     } catch (err) {
-      console.error('Failed to fetch Pingdom outages, falling back to public feeds:', err);
+      console.error('Failed to fetch Pingdom outages, falling back:', err);
     }
-  } else if (credentials.statusGator) {
+  }
+  if (credentials.statusGator) {
     try {
       const outages = await fetchStatusGatorOutages(credentials.statusGator);
       return buildJsonResponse(outages, 'live', 'statusgator');

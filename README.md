@@ -17,7 +17,7 @@ Real-time 3D globe visualization of global service outages and infrastructure he
   - ☁️ AWS Cloud Core Outage
 - **Focus Mode** - full-screen system monitor dashboard for distraction-free monitoring
 - **Live Public Status Feeds** — zero-config real-time monitoring out of the box via:
-  - Atlassian Statuspage v2 (GitHub, Cloudflare, OpenAI, Anthropic, Vercel, Discord, Stripe, Datadog, Zoom, Twilio, Linear, Reddit)
+  - Atlassian Statuspage v2 (GitHub, Cloudflare, OpenAI, Anthropic, Vercel, Discord, DigitalOcean, Figma, Zoom, Twilio, Linear, Reddit)
   - [Google Cloud Status](https://status.cloud.google.com/)
   - [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) BGP/internet outage alerts
 - **Optional Paid API Integration** — also supports [Pingdom](https://www.pingdom.com/) and [StatusGator](https://statusgator.com/) APIs, with a built-in simulation engine as fallback

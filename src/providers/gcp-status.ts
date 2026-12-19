@@ -1,6 +1,12 @@
 import type { OutageDto } from '../app/outage.models';
-import { applyJitter } from '../geolocation';
-import { getThumbnailUrl, statusToColor, truncateText, type OutageStatus } from './icons';
+import { geolocateFromText } from '../geolocation';
+import {
+  applyDeterministicJitter,
+  getThumbnailUrl,
+  statusToColor,
+  truncateText,
+  type OutageStatus,
+} from './icons';
 
 export const GCP_INCIDENTS_URL = 'https://status.cloud.google.com/incidents.json';
 const GCP_STATUS_PAGE_URL = 'https://status.cloud.google.com/';
@@ -117,7 +123,7 @@ export function parseGcpIncidents(
     const incident = raw as GcpIncident;
 
     // Filter to active incidents only
-    if (incident.end) continue;
+    if (typeof incident.end === 'string' && incident.end.trim().length > 0) continue;
 
     const status = mapGcpStatus(incident);
     const color = statusToColor(status);
@@ -144,18 +150,40 @@ export function parseGcpIncidents(
           : [];
 
     const matchedRegionIds = new Set<string>();
+    const fallbackLocations: Array<{ key: string; latitude: number; longitude: number; uncertaintyKm: number; label: string }> = [];
     for (const loc of sourceLocations) {
       if (!loc || typeof loc !== 'object') continue;
       const id = typeof loc.id === 'string' ? loc.id.trim().toLowerCase() : '';
       if (id && Object.prototype.hasOwnProperty.call(GCP_REGION_COORDS, id)) {
         matchedRegionIds.add(id);
+        continue;
+      }
+      const hint = (typeof loc.title === 'string' && loc.title.trim()) || (typeof loc.id === 'string' && loc.id.trim()) || '';
+      if (!hint) continue;
+      const located = geolocateFromText(hint, { jitter: false });
+      if (located) {
+        const key = (id || hint.toLowerCase()).replace(/[^a-z0-9_-]/g, '-');
+        if (!fallbackLocations.some((f) => f.key === key)) {
+          fallbackLocations.push({
+            key,
+            latitude: located.latitude,
+            longitude: located.longitude,
+            uncertaintyKm: located.uncertaintyKm ?? 50,
+            label: hint,
+          });
+        }
       }
     }
 
-    if (matchedRegionIds.size > 0) {
+    if (matchedRegionIds.size > 0 || fallbackLocations.length > 0) {
       for (const regionId of matchedRegionIds) {
         const coords = GCP_REGION_COORDS[regionId];
-        const jittered = applyJitter(coords.latitude, coords.longitude, 5);
+        const jittered = applyDeterministicJitter(
+          coords.latitude,
+          coords.longitude,
+          5,
+          `gcp-${incidentKey}-${regionId}`,
+        );
         results.push({
           id: `gcp-${incidentKey}-${regionId}`,
           title: `GCP ${serviceName} (${regionId})`,
@@ -172,8 +200,36 @@ export function parseGcpIncidents(
           timestamp,
         });
       }
+      for (const fb of fallbackLocations) {
+        const jittered = applyDeterministicJitter(
+          fb.latitude,
+          fb.longitude,
+          5,
+          `gcp-${incidentKey}-${fb.key}`,
+        );
+        results.push({
+          id: `gcp-${incidentKey}-${fb.key}`,
+          title: `GCP ${serviceName} (${fb.label})`,
+          description,
+          link,
+          thumbnail: getThumbnailUrl('googlecloud', color),
+          latencyMs: safeLatency,
+          latitude: jittered.latitude,
+          longitude: jittered.longitude,
+          uncertaintyKm: fb.uncertaintyKm,
+          platform: 'gcp',
+          status,
+          service: 'googlecloud',
+          timestamp,
+        });
+      }
     } else {
-      const jittered = applyJitter(GCP_GLOBAL_COORDS.latitude, GCP_GLOBAL_COORDS.longitude, 25);
+      const jittered = applyDeterministicJitter(
+        GCP_GLOBAL_COORDS.latitude,
+        GCP_GLOBAL_COORDS.longitude,
+        25,
+        `gcp-${incidentKey}-global`,
+      );
       results.push({
         id: `gcp-${incidentKey}-global`,
         title: `GCP ${serviceName} (Global)`,

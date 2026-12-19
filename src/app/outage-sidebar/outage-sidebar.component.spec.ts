@@ -64,7 +64,11 @@ describe('OutageSidebarComponent', () => {
       component.apiMode = 'live';
       component.apiProvider = 'statusgator';
       expect(component.modeLabel).toBe('Live: STATUSGATOR');
-      expect(component.modeExplanation).toBe('Connected to live Live: STATUSGATOR feed');
+      expect(component.modeExplanation).toBe('Connected to Live: STATUSGATOR feed');
+
+      component.apiProvider = 'public-feeds';
+      expect(component.modeLabel).toBe('Live: Global Feeds');
+      expect(component.modeExplanation).toBe('Connected to Live: Global Feeds feed');
     });
   });
 

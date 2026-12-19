@@ -9,6 +9,12 @@ describe('parseStatuspageSummary', () => {
     expect(STATUSPAGE_PROVIDERS.length).toBe(12);
     const slugs = new Set(STATUSPAGE_PROVIDERS.map((p) => p.slug));
     expect(slugs.size).toBe(12);
+    expect(slugs.has('digitalocean')).toBe(true);
+    expect(slugs.has('figma')).toBe(true);
+    expect(slugs.has('stripe')).toBe(false);
+    expect(slugs.has('datadog')).toBe(false);
+    expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'anthropic')?.statusPageUrl).toBe('https://status.claude.com');
+    expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'zoom')?.statusPageUrl).toBe('https://www.zoomstatus.com');
     for (const provider of STATUSPAGE_PROVIDERS) {
       expect(provider.summaryUrl.startsWith('https://')).toBe(true);
       expect(provider.summaryUrl.endsWith('/api/v2/summary.json')).toBe(true);
@@ -110,11 +116,42 @@ describe('parseStatuspageSummary', () => {
     }
   });
 
+  it('promotes status to degraded when an unresolved incident exists with indicator none', () => {
+    const dto = parseStatuspageSummary(
+      github,
+      {
+        status: { indicator: 'none', description: 'All Systems Operational' },
+        incidents: [
+          {
+            id: 'inc-active',
+            name: 'Elevated webhook latency',
+            status: 'investigating',
+            updated_at: '2026-12-19T12:00:00Z',
+            shortlink: 'https://stspg.io/webhook',
+            incident_updates: [{ body: 'Investigating delays.' }],
+          },
+        ],
+      },
+      90,
+    );
+
+    expect(dto.status).toBe('degraded');
+    expect(dto.link).toBe('https://stspg.io/webhook');
+    expect(dto.description).toContain('Elevated webhook latency');
+  });
+
+  it('produces deterministic coordinates across repeated parses', () => {
+    const first = parseStatuspageSummary(github, { status: { indicator: 'none' } }, 50);
+    const second = parseStatuspageSummary(github, { status: { indicator: 'none' } }, 50);
+    expect(first.latitude).toBe(second.latitude);
+    expect(first.longitude).toBe(second.longitude);
+  });
+
   it('maps new provider slugs and safe icon URLs', () => {
     expect(getLogoForName('Anthropic API')).toBe('anthropic');
     expect(getLogoForName('Discord Gateway')).toBe('discord');
-    expect(getLogoForName('Stripe Payments')).toBe('stripe');
-    expect(getLogoForName('Datadog Metrics')).toBe('datadog');
+    expect(getLogoForName('DigitalOcean Droplets')).toBe('digitalocean');
+    expect(getLogoForName('Figma Design')).toBe('figma');
     expect(getLogoForName('Linear App')).toBe('linear');
     expect(getLogoForName('Reddit Web')).toBe('reddit');
     expect(getLogoForName('Twilio SMS')).toBe('twilio');
@@ -123,5 +160,7 @@ describe('parseStatuspageSummary', () => {
     expect(getThumbnailUrl('twilio', '10B981')).toContain('thesvg@main/public/icons/twilio/default.svg');
     expect(getThumbnailUrl('ioda', 'EF4444').startsWith('data:image/svg+xml,')).toBe(true);
     expect(getThumbnailUrl('anthropic', 'F59E0B')).toBe('https://cdn.simpleicons.org/anthropic/F59E0B');
+    expect(getThumbnailUrl('digitalocean', '10B981')).toBe('https://cdn.simpleicons.org/digitalocean/10B981');
+    expect(getThumbnailUrl('figma', '10B981')).toBe('https://cdn.simpleicons.org/figma/10B981');
   });
 });

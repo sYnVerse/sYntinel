@@ -1,6 +1,12 @@
 import type { OutageDto } from '../app/outage.models';
-import { applyJitter, geolocateFromText, type GeoLocation } from '../geolocation';
-import { getThumbnailUrl, statusToColor, truncateText, type OutageStatus } from './icons';
+import { geolocateFromText, type GeoLocation } from '../geolocation';
+import {
+  applyDeterministicJitter,
+  getThumbnailUrl,
+  statusToColor,
+  truncateText,
+  type OutageStatus,
+} from './icons';
 
 export const IODA_DASHBOARD_URL = 'https://ioda.inetintel.cc.gatech.edu/';
 
@@ -105,26 +111,99 @@ function toTimestampMs(time?: number): number {
   return time > 1e12 ? Math.round(time) : Math.round(time * 1000);
 }
 
-function geolocateIodaEntity(code: string, name: string): GeoLocation | null {
+function lookupCentroid(code: string, seed: string): GeoLocation | null {
+  const upper = code.trim().toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(ISO2_CENTROIDS, upper)) {
+    return null;
+  }
+  const centroid = ISO2_CENTROIDS[upper];
+  const jittered = applyDeterministicJitter(
+    centroid.latitude,
+    centroid.longitude,
+    Math.min(centroid.uncertaintyKm ?? 50, 40),
+    `ioda-${seed}`,
+  );
+  return {
+    latitude: jittered.latitude,
+    longitude: jittered.longitude,
+    uncertaintyKm: centroid.uncertaintyKm,
+  };
+}
+
+function geolocateIodaEntity(entity: IodaEntity | undefined, code: string, name: string): GeoLocation | null {
   if (name) {
-    const byText = geolocateFromText(name);
+    const byText = geolocateFromText(name, { jitter: false });
     if (byText) {
-      return byText;
+      const jittered = applyDeterministicJitter(
+        byText.latitude,
+        byText.longitude,
+        Math.min(byText.uncertaintyKm ?? 2.5, 40),
+        `ioda-${code}`,
+      );
+      return {
+        latitude: jittered.latitude,
+        longitude: jittered.longitude,
+        uncertaintyKm: byText.uncertaintyKm,
+      };
     }
   }
 
-  const upperCode = code.trim().toUpperCase();
-  if (Object.prototype.hasOwnProperty.call(ISO2_CENTROIDS, upperCode)) {
-    const centroid = ISO2_CENTROIDS[upperCode];
-    const jittered = applyJitter(centroid.latitude, centroid.longitude, Math.min(centroid.uncertaintyKm ?? 50, 40));
-    return {
-      latitude: jittered.latitude,
-      longitude: jittered.longitude,
-      uncertaintyKm: centroid.uncertaintyKm,
-    };
+  const byCode = lookupCentroid(code, code);
+  if (byCode) {
+    return byCode;
+  }
+
+  // Check ISO-2 country prefix for region codes (e.g. "US-CA" -> "US")
+  const regionPrefixMatch = code.trim().toUpperCase().match(/^([A-Z]{2})[-_]/);
+  if (regionPrefixMatch) {
+    const byPrefix = lookupCentroid(regionPrefixMatch[1], code);
+    if (byPrefix) {
+      return byPrefix;
+    }
+  }
+
+  // Check entity.attrs.country / country_code for ASNs and regions
+  const attrs = entity?.attrs;
+  if (attrs && typeof attrs === 'object') {
+    const attrCountry =
+      (typeof attrs['country_code'] === 'string' && attrs['country_code']) ||
+      (typeof attrs['country'] === 'string' && attrs['country']) ||
+      '';
+    if (attrCountry) {
+      const byAttrCode = lookupCentroid(attrCountry, code);
+      if (byAttrCode) {
+        return byAttrCode;
+      }
+      const byAttrText = geolocateFromText(attrCountry, { jitter: false });
+      if (byAttrText) {
+        const jittered = applyDeterministicJitter(
+          byAttrText.latitude,
+          byAttrText.longitude,
+          Math.min(byAttrText.uncertaintyKm ?? 50, 40),
+          `ioda-${code}`,
+        );
+        return {
+          latitude: jittered.latitude,
+          longitude: jittered.longitude,
+          uncertaintyKm: byAttrText.uncertaintyKm,
+        };
+      }
+    }
   }
 
   return null;
+}
+
+function buildIodaEntityLink(entity: IodaEntity | undefined, code: string): string {
+  const type = typeof entity?.type === 'string' ? entity.type.trim().toLowerCase() : '';
+  const encodedCode = encodeURIComponent(code.trim());
+  if (type === 'country' && encodedCode) {
+    return `${IODA_DASHBOARD_URL}country/${encodedCode}`;
+  }
+  if (type === 'asn' && encodedCode) {
+    return `${IODA_DASHBOARD_URL}asn/${encodedCode}`;
+  }
+  return IODA_DASHBOARD_URL;
 }
 
 export function parseIodaAlerts(payload: unknown, latencyMs = 0): OutageDto[] {
@@ -163,11 +242,8 @@ export function parseIodaAlerts(payload: unknown, latencyMs = 0): OutageDto[] {
 
     const newRank = SEVERITY_RANK[status];
     const oldRank = SEVERITY_RANK[existing.status];
-    const newTime = typeof alert.time === 'number' && Number.isFinite(alert.time) ? alert.time : 0;
-    const oldTime =
-      typeof existing.alert.time === 'number' && Number.isFinite(existing.alert.time)
-        ? existing.alert.time
-        : 0;
+    const newTime = toTimestampMs(alert.time);
+    const oldTime = toTimestampMs(existing.alert.time);
 
     if (newRank > oldRank || (newRank === oldRank && newTime > oldTime)) {
       deduped.set(key, { alert, status, code, name });
@@ -177,7 +253,7 @@ export function parseIodaAlerts(payload: unknown, latencyMs = 0): OutageDto[] {
   const results: OutageDto[] = [];
 
   for (const { alert, status, code, name } of deduped.values()) {
-    const loc = geolocateIodaEntity(code, name);
+    const loc = geolocateIodaEntity(alert.entity, code, name);
     if (!loc) {
       continue;
     }
@@ -203,7 +279,7 @@ export function parseIodaAlerts(payload: unknown, latencyMs = 0): OutageDto[] {
       id: `ioda-${safeId}`,
       title,
       description,
-      link: IODA_DASHBOARD_URL,
+      link: buildIodaEntityLink(alert.entity, code),
       thumbnail: getThumbnailUrl('ioda', color),
       latencyMs: safeLatency,
       latitude: loc.latitude,

@@ -59,7 +59,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
       }
       return 'Running in simulated sandbox mode';
     }
-    return `Connected to live ${this.modeLabel} feed`;
+    return `Connected to ${this.modeLabel} feed`;
   }
   
   @Output() closing = new EventEmitter<void>();

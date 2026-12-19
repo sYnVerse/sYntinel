@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { GCP_REGION_COORDS, parseGcpIncidents } from './gcp-status';
 
 describe('parseGcpIncidents', () => {
@@ -88,6 +89,27 @@ describe('parseGcpIncidents', () => {
     expect(global.status).toBe('degraded');
     expect(global.title).toContain('Global');
     expect(global.timestamp).toBe(fixedNow);
+  });
+
+  it('treats whitespace-only end as active and geolocates unknown regions via title text', () => {
+    const incidents = [
+      {
+        id: 'inc-extra',
+        service_name: 'Cloud Run',
+        status_impact: 'SERVICE_DISRUPTION',
+        end: '   ',
+        affected_locations: [{ id: 'europe-southwest1', title: 'Madrid' }],
+      },
+    ];
+
+    const first = parseGcpIncidents(incidents, fixedNow);
+    const second = parseGcpIncidents(incidents, fixedNow);
+    expect(first.length).toBe(1);
+    expect(first[0].id).toBe('gcp-inc-extra-europe-southwest1');
+    expect(Math.abs(first[0].latitude - 40.4168)).toBeLessThan(0.5);
+    expect(Math.abs(first[0].longitude - -3.7038)).toBeLessThan(0.5);
+    expect(first[0].latitude).toBe(second[0].latitude);
+    expect(first[0].longitude).toBe(second[0].longitude);
   });
 
   it('returns an empty array for malformed non-array payloads', () => {

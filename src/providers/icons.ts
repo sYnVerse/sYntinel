@@ -1,5 +1,46 @@
 export type OutageStatus = 'down' | 'degraded' | 'up';
 
+export interface DeterministicGeoLocation {
+  latitude: number;
+  longitude: number;
+  uncertaintyKm?: number;
+}
+
+function hashSeed(seed: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministic offset around (lat, lng) seeded by an identifier so markers stay
+ * steady across cache refreshes instead of jumping randomly.
+ */
+export function applyDeterministicJitter(
+  lat: number,
+  lng: number,
+  rangeKm: number,
+  seed: string,
+): DeterministicGeoLocation {
+  const h1 = hashSeed(`${seed}:angle`);
+  const h2 = hashSeed(`${seed}:dist`);
+  const R = 6371;
+  const maxRad = rangeKm / R;
+  const angle = (h1 / 0x100000000) * 2 * Math.PI;
+  const dist = (h2 / 0x100000000) * maxRad;
+  const dLat = dist * Math.cos(angle);
+  const cosLat = Math.max(0.01, Math.abs(Math.cos((lat * Math.PI) / 180)));
+  const dLng = (dist * Math.sin(angle)) / cosLat;
+  return {
+    latitude: lat + (dLat * 180) / Math.PI,
+    longitude: lng + (dLng * 180) / Math.PI,
+    uncertaintyKm: rangeKm,
+  };
+}
+
 const REMOVED_FROM_SIMPLE_ICONS = new Set([
   'slack',
   'amazonaws',
@@ -38,8 +79,8 @@ export function getLogoForName(name: string): string {
   if (n.includes('vercel')) return 'vercel';
   if (n.includes('heroku')) return 'heroku';
   if (n.includes('discord')) return 'discord';
-  if (n.includes('stripe')) return 'stripe';
-  if (n.includes('datadog')) return 'datadog';
+  if (n.includes('digitalocean')) return 'digitalocean';
+  if (n.includes('figma')) return 'figma';
   if (n.includes('twilio')) return 'twilio';
   if (n.includes('linear')) return 'linear';
   if (n.includes('reddit')) return 'reddit';

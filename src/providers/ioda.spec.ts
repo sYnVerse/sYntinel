@@ -45,7 +45,7 @@ describe('parseIodaAlerts', () => {
     expect(ir.service).toBe('ioda');
     expect(ir.latencyMs).toBe(210);
     expect(ir.timestamp).toBe(1734609500 * 1000);
-    expect(ir.link).toBe('https://ioda.inetintel.cc.gatech.edu/');
+    expect(ir.link).toBe('https://ioda.inetintel.cc.gatech.edu/country/IR');
     expect(ir.description).toContain('Active Probing');
     expect(ir.description).toContain('Iran');
     expect(ir.thumbnail.startsWith('data:image/svg+xml,')).toBe(true);
@@ -53,6 +53,7 @@ describe('parseIodaAlerts', () => {
 
     const de = out.find((o) => o.id === 'ioda-de')!;
     expect(de.status).toBe('degraded');
+    expect(de.link).toBe('https://ioda.inetintel.cc.gatech.edu/country/DE');
     expect(de.description).toContain('Darknet (GTR)');
     expect(Math.abs(de.latitude - ISO2_CENTROIDS['DE'].latitude)).toBeLessThan(2);
   });
@@ -72,8 +73,49 @@ describe('parseIodaAlerts', () => {
     const out = parseIodaAlerts(payload);
     expect(out.length).toBe(1);
     expect(out[0].id).toBe('ioda-as12345');
+    expect(out[0].link).toBe('https://ioda.inetintel.cc.gatech.edu/asn/AS12345');
     expect(Math.abs(out[0].latitude - 35.6762)).toBeLessThan(1);
     expect(Math.abs(out[0].longitude - 139.6503)).toBeLessThan(1);
+  });
+
+  it('uses entity.attrs country metadata, region code prefixes, and normalized timestamp deduplication', () => {
+    const payload = {
+      data: [
+        {
+          datasource: 'bgp',
+          entity: { code: 'AS64500', name: 'Regional ISP', type: 'asn', attrs: { country_code: 'BR' } },
+          time: 1734609600,
+          level: 'warning',
+        },
+        {
+          datasource: 'ping-slash24',
+          entity: { code: 'AS64500', name: 'Regional ISP Newer', type: 'asn', attrs: { country_code: 'BR' } },
+          time: 1734609700 * 1000,
+          level: 'warning',
+        },
+        {
+          datasource: 'bgp',
+          entity: { code: 'US-CA', name: 'CA', type: 'region' },
+          time: 1734609600,
+          level: 'critical',
+        },
+      ],
+    };
+
+    const first = parseIodaAlerts(payload);
+    const second = parseIodaAlerts(payload);
+    expect(first.length).toBe(2);
+
+    const asn = first.find((o) => o.id === 'ioda-as64500')!;
+    expect(asn.description).toContain('Regional ISP Newer');
+    expect(asn.timestamp).toBe(1734609700 * 1000);
+    expect(Math.abs(asn.latitude - ISO2_CENTROIDS['BR'].latitude)).toBeLessThan(2);
+
+    const region = first.find((o) => o.id === 'ioda-us-ca')!;
+    expect(region.status).toBe('down');
+    expect(region.link).toBe('https://ioda.inetintel.cc.gatech.edu/');
+    expect(Math.abs(region.latitude - ISO2_CENTROIDS['US'].latitude)).toBeLessThan(2);
+    expect(region.latitude).toBe(second.find((o) => o.id === 'ioda-us-ca')!.latitude);
   });
 
   it('skips entries that cannot be geolocated cleanly', () => {
