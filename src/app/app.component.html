@@ -590,7 +590,7 @@
   </div>
 }
 
-@if (sidebarOpen && !(focusMode && selectedOutage)) {
+@if (sidebarOpen && !focusMode) {
   <app-outage-sidebar
     [outage]="selectedOutage"
     [allOutages]="allOutages"
