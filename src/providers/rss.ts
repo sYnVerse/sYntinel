@@ -51,16 +51,98 @@ function unwrapCdata(raw: string): string {
   return raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
 }
 
+const BLOCK_CLOSING_TAGS = new Set([
+  'p',
+  'div',
+  'li',
+  'tr',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+]);
+
+function parseTagInfo(rawTag: string): { isClosing: boolean; name: string } {
+  let start = 0;
+  while (start < rawTag.length && rawTag.charCodeAt(start) <= 32) {
+    start++;
+  }
+  let isClosing = false;
+  if (rawTag[start] === '/') {
+    isClosing = true;
+    start++;
+    while (start < rawTag.length && rawTag.charCodeAt(start) <= 32) {
+      start++;
+    }
+  }
+  let end = start;
+  while (end < rawTag.length) {
+    const ch = rawTag[end];
+    if (rawTag.charCodeAt(end) <= 32 || ch === '/' || ch === '>') {
+      break;
+    }
+    end++;
+  }
+  return {
+    isClosing,
+    name: rawTag.slice(start, end).toLowerCase(),
+  };
+}
+
+/**
+ * Linear, character-by-character HTML tag stripper (avoids HTML-filtering regexes).
+ * Discards `<script>` and `<style>` blocks including their contents and inserts
+ * spaces at `<br>` and block-closing tags.
+ */
 export function stripHtmlTags(input: string): string {
   if (!input) return '';
-  return input
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, ' ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+
+  let out = '';
+  let inTag = false;
+  let tagBuffer = '';
+  let skipTag: 'script' | 'style' | null = null;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+
+    if (inTag) {
+      if (ch === '>') {
+        const { isClosing, name } = parseTagInfo(tagBuffer);
+        if (skipTag !== null) {
+          if (isClosing && name === skipTag) {
+            skipTag = null;
+            out += ' ';
+          }
+        } else if (!isClosing && (name === 'script' || name === 'style')) {
+          skipTag = name;
+        } else if (name === 'br' || (isClosing && BLOCK_CLOSING_TAGS.has(name))) {
+          out += ' ';
+        }
+        inTag = false;
+        tagBuffer = '';
+      } else if (ch === '<') {
+        // Restart buffering on nested '<' so malformed markup cannot smuggle tags
+        tagBuffer = '';
+      } else {
+        tagBuffer += ch;
+      }
+      continue;
+    }
+
+    if (ch === '<') {
+      inTag = true;
+      tagBuffer = '';
+      continue;
+    }
+
+    if (skipTag === null) {
+      out += ch;
+    }
+  }
+
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 function extractRawTagValues(xml: string, tagName: string): string[] {

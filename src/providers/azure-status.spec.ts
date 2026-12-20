@@ -16,6 +16,21 @@ describe('parseRssFeed helpers', () => {
     );
   });
 
+  it('handles script/style closing whitespace, nested tags, and block spacing linearly', () => {
+    expect(stripHtmlTags('Before<script type="text/javascript">alert(1)</script >After')).toBe(
+      'Before After',
+    );
+    expect(stripHtmlTags('Top<style>body { color: red; }</style \t>Bottom')).toBe(
+      'Top Bottom',
+    );
+    expect(stripHtmlTags('Safe<scr<script>ipt>alert(1)</script>End')).toBe('Safe End');
+    expect(stripHtmlTags('<h1>Title</h1><p>One</p><br><div>Two</div><li>Three</li>')).toBe(
+      'Title One Two Three',
+    );
+    expect(stripHtmlTags('Text with <b>unclosed')).toBe('Text with unclosed');
+    expect(stripHtmlTags('Text with <b unclosed')).toBe('Text with');
+  });
+
   it('returns null for malformed or non-RSS inputs', () => {
     expect(parseRssFeed('')).toBeNull();
     expect(parseRssFeed('<root><not-a-channel /></root>')).toBeNull();
