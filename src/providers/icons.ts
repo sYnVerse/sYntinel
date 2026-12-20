@@ -48,6 +48,10 @@ const REMOVED_FROM_SIMPLE_ICONS = new Set([
   'openai',
   'heroku',
   'twilio',
+  'microsoftazure',
+  'azure',
+  'microsoft365',
+  'microsoft',
 ]);
 
 export function statusToColor(status: OutageStatus): string {
@@ -85,7 +89,9 @@ export function getLogoForName(name: string): string {
   if (n.includes('linear')) return 'linear';
   if (n.includes('reddit')) return 'reddit';
   if (n.includes('ioda')) return 'ioda';
+  if (n.includes('workspace')) return 'google';
   if (n.includes('google') || n.includes('gcp')) return 'googlecloud';
+  if (n.includes('microsoft 365') || n.includes('m365') || n.includes('office 365')) return 'microsoft365';
   if (n.includes('microsoft') || n.includes('azure')) return 'microsoftazure';
   return 'statusgator';
 }
@@ -100,7 +106,14 @@ export function getThumbnailUrl(logoName: string, statusColor: string): string {
   }
 
   if (REMOVED_FROM_SIMPLE_ICONS.has(name)) {
-    const slug = name === 'amazonaws' ? 'aws' : name;
+    const slug =
+      name === 'amazonaws'
+        ? 'aws'
+        : name === 'microsoftazure'
+          ? 'azure'
+          : name === 'microsoft365'
+            ? 'microsoft-office'
+            : name;
     return `https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/${slug}/default.svg`;
   }
 
