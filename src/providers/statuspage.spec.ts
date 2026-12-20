@@ -5,12 +5,18 @@ import { getLogoForName, getThumbnailUrl } from './icons';
 describe('parseStatuspageSummary', () => {
   const github = STATUSPAGE_PROVIDERS.find((p) => p.slug === 'github')!;
 
-  it('defines 12 curated providers with unique slugs and https summary URLs', () => {
-    expect(STATUSPAGE_PROVIDERS.length).toBe(12);
+  it('defines 18 curated providers with unique slugs and https summary URLs', () => {
+    expect(STATUSPAGE_PROVIDERS.length).toBe(18);
     const slugs = new Set(STATUSPAGE_PROVIDERS.map((p) => p.slug));
-    expect(slugs.size).toBe(12);
+    expect(slugs.size).toBe(18);
     expect(slugs.has('digitalocean')).toBe(true);
     expect(slugs.has('figma')).toBe(true);
+    expect(slugs.has('atlassian')).toBe(true);
+    expect(slugs.has('npm')).toBe(true);
+    expect(slugs.has('netlify')).toBe(true);
+    expect(slugs.has('supabase')).toBe(true);
+    expect(slugs.has('sentry')).toBe(true);
+    expect(slugs.has('expo')).toBe(true);
     expect(slugs.has('stripe')).toBe(false);
     expect(slugs.has('datadog')).toBe(false);
     expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'anthropic')?.statusPageUrl).toBe('https://status.claude.com');

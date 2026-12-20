@@ -88,6 +88,13 @@ export function getLogoForName(name: string): string {
   if (n.includes('twilio')) return 'twilio';
   if (n.includes('linear')) return 'linear';
   if (n.includes('reddit')) return 'reddit';
+  if (n.includes('atlassian')) return 'atlassian';
+  if (n.includes('npm')) return 'npm';
+  if (n.includes('netlify')) return 'netlify';
+  if (n.includes('supabase')) return 'supabase';
+  if (n.includes('sentry')) return 'sentry';
+  if (n.includes('expo')) return 'expo';
+  if (n.includes('stripe')) return 'stripe';
   if (n.includes('ioda')) return 'ioda';
   if (n.includes('workspace')) return 'google';
   if (n.includes('google') || n.includes('gcp')) return 'googlecloud';

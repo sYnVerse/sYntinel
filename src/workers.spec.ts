@@ -383,6 +383,24 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
         }
+        if (hostname === 'health.aws.amazon.com' && pathname === '/public/currentevents') {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (hostname === 'slack-status.com' && pathname === '/api/v2.0.0/current') {
+          return new Response(
+            JSON.stringify({ status: 'ok', active_incidents: [] }),
+            { status: 200 },
+          );
+        }
+        if (hostname === 'status.stripe.com' && pathname === '/current') {
+          return new Response(
+            JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }),
+            { status: 200 },
+          );
+        }
         if (hostname === 'www.google.com' && pathname === '/appsstatus/dashboard/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
         }
@@ -445,11 +463,11 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(first.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
       expect(first.headers.get('Cache-Control')).toBe('public, max-age=60');
       const firstBody = (await first.json()) as OutageDto[];
-      expect(firstBody.length).toBe(20); // 12 Statuspage + 3 GCP anchors + 1 Google Workspace + 3 Azure anchors + 1 M365
+      expect(firstBody.length).toBe(31); // 18 Statuspage + 3 GCP + 1 Workspace + 3 Azure + 1 M365 + 3 AWS + 1 Slack + 1 Stripe
       await Promise.all(waitUntilPromises);
 
       const callsAfterMiss = fetchSpy.mock.calls.length;
-      expect(callsAfterMiss).toBe(17);
+      expect(callsAfterMiss).toBe(26);
       expect(matchMock).toHaveBeenCalledTimes(1);
       expect(putMock).toHaveBeenCalledTimes(1);
 
@@ -523,6 +541,24 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         }
         if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (hostname === 'health.aws.amazon.com' && pathname === '/public/currentevents') {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (hostname === 'slack-status.com' && pathname === '/api/v2.0.0/current') {
+          return new Response(
+            JSON.stringify({ status: 'ok', active_incidents: [] }),
+            { status: 200 },
+          );
+        }
+        if (hostname === 'status.stripe.com' && pathname === '/current') {
+          return new Response(
+            JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }),
+            { status: 200 },
+          );
         }
         if (hostname === 'www.google.com' && pathname === '/appsstatus/dashboard/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
