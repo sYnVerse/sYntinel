@@ -383,6 +383,42 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
         }
+        if (hostname === 'health.aws.amazon.com' && pathname === '/public/currentevents') {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (hostname === 'slack-status.com' && pathname === '/api/v2.0.0/current') {
+          return new Response(
+            JSON.stringify({ status: 'ok', active_incidents: [] }),
+            { status: 200 },
+          );
+        }
+        if (hostname === 'status.stripe.com' && pathname === '/current') {
+          return new Response(
+            JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }),
+            { status: 200 },
+          );
+        }
+        if (hostname === 'www.google.com' && pathname === '/appsstatus/dashboard/incidents.json') {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (hostname === 'azure.status.microsoft' && pathname === '/en-us/status/feed/') {
+          return new Response(
+            '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Azure Status</title><lastBuildDate>Sun, 20 Dec 2026 12:00:00 GMT</lastBuildDate></channel></rss>',
+            { status: 200, headers: { 'Content-Type': 'text/xml' } },
+          );
+        }
+        if (hostname === 'status.cloud.microsoft' && pathname === '/api/posts/m365Consumer') {
+          return new Response(
+            JSON.stringify([
+              { ServiceDisplayName: 'Microsoft 365 (Consumer)', Status: 'Operational' },
+              { ServiceDisplayName: 'Outlook.com', Status: 'Operational' },
+            ]),
+            { status: 200 },
+          );
+        }
         if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
           return new Response(JSON.stringify({ data: [] }), { status: 200 });
         }
@@ -427,11 +463,11 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(first.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
       expect(first.headers.get('Cache-Control')).toBe('public, max-age=60');
       const firstBody = (await first.json()) as OutageDto[];
-      expect(firstBody.length).toBe(15); // 12 Statuspage + 3 GCP anchors
+      expect(firstBody.length).toBe(31); // 18 Statuspage + 3 GCP + 1 Workspace + 3 Azure + 1 M365 + 3 AWS + 1 Slack + 1 Stripe
       await Promise.all(waitUntilPromises);
 
       const callsAfterMiss = fetchSpy.mock.calls.length;
-      expect(callsAfterMiss).toBe(14);
+      expect(callsAfterMiss).toBe(26);
       expect(matchMock).toHaveBeenCalledTimes(1);
       expect(putMock).toHaveBeenCalledTimes(1);
 
@@ -505,6 +541,42 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         }
         if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
           return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (hostname === 'health.aws.amazon.com' && pathname === '/public/currentevents') {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (hostname === 'slack-status.com' && pathname === '/api/v2.0.0/current') {
+          return new Response(
+            JSON.stringify({ status: 'ok', active_incidents: [] }),
+            { status: 200 },
+          );
+        }
+        if (hostname === 'status.stripe.com' && pathname === '/current') {
+          return new Response(
+            JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }),
+            { status: 200 },
+          );
+        }
+        if (hostname === 'www.google.com' && pathname === '/appsstatus/dashboard/incidents.json') {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (hostname === 'azure.status.microsoft' && pathname === '/en-us/status/feed/') {
+          return new Response(
+            '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Azure Status</title><lastBuildDate>Sun, 20 Dec 2026 12:00:00 GMT</lastBuildDate></channel></rss>',
+            { status: 200, headers: { 'Content-Type': 'text/xml' } },
+          );
+        }
+        if (hostname === 'status.cloud.microsoft' && pathname === '/api/posts/m365Consumer') {
+          return new Response(
+            JSON.stringify([
+              { ServiceDisplayName: 'Microsoft 365 (Consumer)', Status: 'Operational' },
+              { ServiceDisplayName: 'Outlook.com', Status: 'Operational' },
+            ]),
+            { status: 200 },
+          );
         }
         if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
           return new Response(JSON.stringify({ data: [] }), { status: 200 });
