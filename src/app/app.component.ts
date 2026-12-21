@@ -655,10 +655,9 @@ export class AppComponent implements OnInit, OnDestroy {
       this.focusMode = !this.focusMode;
       if (this.focusMode) {
         this.layersMenuOpen = false;
+        this.sidebarExplicitOpen = false;
         this.panelCloseAnimationStarted = false;
-        if (this.selectedOutage) {
-          this.sidebarInsetPx = 0;
-        }
+        this.sidebarInsetPx = 0;
         this.startFocusAutoRefresh();
         this.refreshFocusHistory();
       } else {

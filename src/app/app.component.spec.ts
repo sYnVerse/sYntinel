@@ -245,6 +245,40 @@ describe('AppComponent', () => {
     expect(component.focusModeTransitionOverlay).toBe(false);
   });
 
+  it('closes outage search sidebar when entering Focus mode on desktop without a selected outage', async () => {
+    vi.useFakeTimers();
+
+    fixture.detectChanges();
+    component.portableUiActive = false;
+    component.selectedOutage = null;
+
+    component.openOutageSearchSidebar();
+    fixture.detectChanges();
+    expect(component.sidebarOpen).toBe(true);
+    expect(component.sidebarInsetPx).toBe(640);
+    expect(fixture.nativeElement.querySelector('app-outage-sidebar')).not.toBeNull();
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      cb(performance.now());
+      return 1;
+    });
+
+    component.toggleFocusMode();
+    await Promise.resolve();
+    vi.advanceTimersByTime(1200);
+    expect(component.focusMode).toBe(true);
+    expect(component.sidebarOpen).toBe(false);
+    expect(component.sidebarInsetPx).toBe(0);
+    expect(fixture.nativeElement.querySelector('app-outage-sidebar')).toBeNull();
+
+    component.toggleFocusMode();
+    await Promise.resolve();
+    vi.advanceTimersByTime(1200);
+    expect(component.focusMode).toBe(false);
+    expect(component.sidebarOpen).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-outage-sidebar')).toBeNull();
+  });
+
   it('renders Focus mode dashboard metrics with and without a selected outage (and no fake probe dots)', () => {
     fixture.detectChanges(); // run ngOnInit before setting runtime state
     component.focusMode = true;
