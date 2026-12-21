@@ -29,8 +29,9 @@ async function fetchJsonWithLatency(url: string): Promise<{ data: unknown; laten
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} from ${url}`);
   }
+  const latencyMs = Math.max(0, Date.now() - startedAt);
   const data: unknown = await res.json();
-  return { data, latencyMs: Math.max(0, Date.now() - startedAt) };
+  return { data, latencyMs };
 }
 
 async function fetchTextWithLatency(url: string): Promise<{ text: string; latencyMs: number }> {
@@ -42,8 +43,9 @@ async function fetchTextWithLatency(url: string): Promise<{ text: string; latenc
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} from ${url}`);
   }
+  const latencyMs = Math.max(0, Date.now() - startedAt);
   const text = await res.text();
-  return { text, latencyMs: Math.max(0, Date.now() - startedAt) };
+  return { text, latencyMs };
 }
 
 async function fetchAwsJsonWithLatency(url: string): Promise<{ data: unknown; latencyMs: number }> {
@@ -55,9 +57,10 @@ async function fetchAwsJsonWithLatency(url: string): Promise<{ data: unknown; la
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} from ${url}`);
   }
+  const latencyMs = Math.max(0, Date.now() - startedAt);
   const buffer = await res.arrayBuffer();
   const data = decodeAwsEventsBuffer(buffer, res.headers.get('content-type'));
-  return { data, latencyMs: Math.max(0, Date.now() - startedAt) };
+  return { data, latencyMs };
 }
 
 export async function fetchPublicFeeds(): Promise<OutageDto[]> {
