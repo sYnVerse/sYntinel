@@ -1,0 +1,18 @@
+# sYntinel
+
+> Real-time 3D global service outage and internet infrastructure monitoring map built by Chris Tran.
+
+- **Live URL:** https://syntinel.christran.io/
+- **Repository:** https://github.com/sYnVerse/sYntinel
+- **Author:** Chris Tran (https://christran.io)
+
+## What sYntinel Monitors
+sYntinel visualizes live cloud, SaaS, and internet-scale connectivity anomalies on an interactive 3D Earth globe with real-time day/night terminator rendering, submarine cable overlays, cloud region/IXP topology, and 24-hour uptime/latency history.
+
+Monitored providers and telemetry feeds:
+- **AWS** — Regional cloud service health
+- **Microsoft Azure** — Global cloud status and incidents
+- **Google Cloud Platform (GCP)** — Cloud infrastructure status
+- **Google Workspace** — SaaS productivity suite health
+- **Microsoft 365** — Cloud productivity and collaboration status
+- **IODA** — Internet Outage Detection and Analysis macro-level anomalies

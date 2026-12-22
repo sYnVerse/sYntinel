@@ -175,26 +175,25 @@ export interface MockOutagesOptions {
   mode?: 'live' | 'simulated';
   provider?: string;
   status?: number;
+  mockGeoJson?: boolean;
   handler?: (simulate: string, route: Route) => Promise<void> | void;
   historyHandler?: (service: string | null, hours: number, route: Route) => Promise<void> | void;
 }
 
-export async function mockExternalDependencies(page: Page): Promise<void> {
-  await page.route('https://raw.githubusercontent.com/**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(MINIMAL_GEOJSON),
+export async function mockExternalDependencies(
+  page: Page,
+  mockGeoJson = true,
+): Promise<void> {
+  if (mockGeoJson) {
+    // Serve a 1-polygon GeoJSON so SwiftShader software WebGL stays responsive in E2E tests.
+    await page.route('**/globe/ne_110m_admin_0_countries.geojson', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(MINIMAL_GEOJSON),
+      });
     });
-  });
-
-  await page.route('https://fonts.googleapis.com/**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'text/css',
-      body: '',
-    });
-  });
+  }
 }
 
 export async function mockOutagesApi(page: Page, options: MockOutagesOptions = {}): Promise<void> {
@@ -276,7 +275,7 @@ export async function mockHistoryApi(
 }
 
 export async function setupAppRoutes(page: Page, options: MockOutagesOptions = {}): Promise<void> {
-  await mockExternalDependencies(page);
+  await mockExternalDependencies(page, options.mockGeoJson ?? true);
   await mockOutagesApi(page, options);
   await mockHistoryApi(page, options.historyHandler);
 }
