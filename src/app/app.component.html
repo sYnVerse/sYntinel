@@ -500,17 +500,43 @@
   </div>
 }
 
-<app-globe-view
-  [focusMode]="focusMode"
-  [sidebarOpen]="sidebarOpen"
-  [sidebarInsetSnap]="sidebarPanelResizing"
-  [selectedOutage]="selectedOutage"
-  [currentSimulation]="currentSimulation"
-  [initialOutageQuery]="initialOutageQuery"
-  [networkLayers]="networkLayers"
-  (outageSelected)="onOutageSelected($event)"
-  (outagesCatalogChange)="onOutagesCatalog($event)"
-/>
+@defer (on idle) {
+  <app-globe-view
+    [focusMode]="focusMode"
+    [sidebarOpen]="sidebarOpen"
+    [sidebarInsetSnap]="sidebarPanelResizing"
+    [selectedOutage]="selectedOutage"
+    [currentSimulation]="currentSimulation"
+    [initialOutageQuery]="initialOutageQuery"
+    [networkLayers]="networkLayers"
+    (outageSelected)="onOutageSelected($event)"
+    (outagesCatalogChange)="onOutagesCatalog($event)"
+  />
+} @placeholder {
+  <div
+    class="globe-defer-placeholder"
+    [class.globe-defer-placeholder--focus]="focusMode"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="globe-defer-placeholder__inner">
+      <div class="globe-defer-placeholder__spinner" aria-hidden="true"></div>
+      <span class="globe-defer-placeholder__label">Loading globe…</span>
+    </div>
+  </div>
+} @loading {
+  <div
+    class="globe-defer-placeholder"
+    [class.globe-defer-placeholder--focus]="focusMode"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="globe-defer-placeholder__inner">
+      <div class="globe-defer-placeholder__spinner" aria-hidden="true"></div>
+      <span class="globe-defer-placeholder__label">Loading globe…</span>
+    </div>
+  </div>
+}
 
 @if (!focusMode) {
   <div

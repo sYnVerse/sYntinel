@@ -193,6 +193,7 @@ test.describe('Application shell and mode indicators', () => {
       mockGeoJson: false,
     });
     await page.goto('/');
+    await expect(page.locator('.globe-host')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.globe-loading')).toBeHidden({ timeout: 20_000 });
 
     expect(requestedUrls.some((u) => u.includes('/globe/nasa-blue-marble.webp'))).toBe(true);
