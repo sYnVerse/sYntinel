@@ -212,10 +212,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private readonly focusGlobeDayTextureCap = 0.98;
   private readonly focusGlobeLuminanceGain = 1.72;
 
-  private readonly geoJsonUrl =
-    'https://raw.githubusercontent.com/vasturiano/globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson';
-  private readonly globeDayTextureUrl = '/globe/nasa-blue-marble.jpg';
-  private readonly globeNightTextureUrl = '/globe/nasa-earth-at-night.jpg';
+  private readonly geoJsonUrl = '/globe/ne_110m_admin_0_countries.geojson';
+  private readonly globeDayTextureUrl = '/globe/nasa-blue-marble.webp';
+  private readonly globeNightTextureUrl = '/globe/nasa-earth-at-night.webp';
 
   private outagePoints: GlobeOutagePoint[] = [];
   private outagesRefreshIntervalMs = 30_000;
@@ -230,6 +229,19 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private layoutObserver: ResizeObserver | null = null;
   private layoutSyncRaf = 0;
   private readonly windowResizeHandler = (): void => this.scheduleGlobeLayoutSync();
+  private readonly visibilityChangeHandler = (): void => {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) {
+      if (this.dayNightRaf) {
+        cancelAnimationFrame(this.dayNightRaf);
+        this.dayNightRaf = 0;
+      }
+      return;
+    }
+    if (this.alive && this.dayNightMaterial && !this.dayNightRaf) {
+      this.ngZone.runOutsideAngular(() => this.dayNightTick());
+    }
+  };
   private streamCylinderSharedGeometry: THREE.BufferGeometry | null = null;
   private streamMarkerHitMaterial: THREE.MeshBasicMaterial | null = null;
   private readonly tmpGlobeCenter = new THREE.Vector3();
@@ -237,9 +249,11 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private scheduleGlobeLayoutSync(): void {
     if (!this.alive) return;
     if (this.layoutSyncRaf) return;
-    this.layoutSyncRaf = requestAnimationFrame(() => {
-      this.layoutSyncRaf = 0;
-      this.syncGlobeLayout();
+    this.ngZone.runOutsideAngular(() => {
+      this.layoutSyncRaf = requestAnimationFrame(() => {
+        this.layoutSyncRaf = 0;
+        this.syncGlobeLayout();
+      });
     });
   }
 
@@ -296,6 +310,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.layoutObserver = null;
     }
     window.removeEventListener('resize', this.windowResizeHandler);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityChangeHandler);
+    }
 
     if (this.globe) {
       try {
@@ -317,6 +334,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.layoutObserver = new ResizeObserver(() => this.scheduleGlobeLayoutSync());
     this.layoutObserver.observe(el);
     window.addEventListener('resize', this.windowResizeHandler);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.visibilityChangeHandler);
+    }
 
     void this.preloadGlobeAssets().then((preload) => {
       if (!this.alive) {
@@ -583,22 +603,24 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   }
 
   private scheduleRevealGlobeAndStartIntro(globe: GlobeInstance): void {
-    requestAnimationFrame(() => {
-      if (!this.alive) return;
+    this.ngZone.runOutsideAngular(() => {
       requestAnimationFrame(() => {
         if (!this.alive) return;
-        try {
-          globe.renderer().render(globe.scene(), globe.camera());
-        } catch {
-          /* ignore */
-        }
-        if (this.alive && this.globe) {
-          this.applyFocusModeRendering();
-        }
-        this.introAnimationActive = true;
-        this.introAnimationStartTime = performance.now();
-        this.ngZone.run(() => {
-          this.globeLoading = false;
+        requestAnimationFrame(() => {
+          if (!this.alive) return;
+          try {
+            globe.renderer().render(globe.scene(), globe.camera());
+          } catch {
+            /* ignore */
+          }
+          if (this.alive && this.globe) {
+            this.applyFocusModeRendering();
+          }
+          this.introAnimationActive = true;
+          this.introAnimationStartTime = performance.now();
+          this.ngZone.run(() => {
+            this.globeLoading = false;
+          });
         });
       });
     });
@@ -820,6 +842,10 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private dayNightTick = (): void => {
     if (!this.alive) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.dayNightRaf = 0;
+      return;
+    }
     this.dayNightRaf = requestAnimationFrame(this.dayNightTick);
 
     this.stepGlobeIntroAnimation();
