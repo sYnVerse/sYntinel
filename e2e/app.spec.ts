@@ -201,8 +201,17 @@ test.describe('Application shell and mode indicators', () => {
     expect(requestedUrls.some((u) => u.includes('/globe/ne_110m_admin_0_countries.geojson'))).toBe(
       true,
     );
-    expect(requestedUrls.some((u) => u.includes('raw.githubusercontent.com'))).toBe(false);
-    expect(requestedUrls.some((u) => u.includes('fonts.googleapis.com'))).toBe(false);
+    const hasHost = (urls: string[], host: string): boolean =>
+      urls.some((u) => {
+        try {
+          return new URL(u).hostname === host;
+        } catch {
+          return false;
+        }
+      });
+
+    expect(hasHost(requestedUrls, 'raw.githubusercontent.com')).toBe(false);
+    expect(hasHost(requestedUrls, 'fonts.googleapis.com')).toBe(false);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
