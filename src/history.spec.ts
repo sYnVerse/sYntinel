@@ -382,19 +382,43 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       baseNow,
     );
 
-    // No transition because service_latest_status was already 'down'
+    // No transition and no service_latest_status write because status is unchanged ('down' -> 'down')
     expect(first).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
     expect(store.queries.some((q) => q.startsWith('SELECT') && q.includes('status_snapshots'))).toBe(
       false,
     );
     expect(store.queries).toContain('SELECT service_id, status FROM service_latest_status');
+    expect(store.queries.some((q) => q.startsWith('INSERT INTO service_latest_status'))).toBe(
+      false,
+    );
     expect(store.latestStatuses.get('github')).toEqual({
       service_id: 'github',
       status: 'down',
-      recorded_at: baseNow,
+      recorded_at: baseNow - 60_000,
+    });
+
+    // Next run: brand-new service with status 'up' is upserted into service_latest_status (no transition)
+    const queriesBeforeBrandNew = store.queries.length;
+    const brandNew = await recordOutageSnapshots(
+      store.db,
+      [makeOutage({ id: 'cloudflare', title: 'Cloudflare', status: 'up', latencyMs: 45 })],
+      'public-feeds',
+      baseNow + 2 * 60_000,
+    );
+    expect(brandNew).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
+    expect(
+      store.queries
+        .slice(queriesBeforeBrandNew)
+        .filter((q) => q.startsWith('INSERT INTO service_latest_status')).length,
+    ).toBe(1);
+    expect(store.latestStatuses.get('cloudflare')).toEqual({
+      service_id: 'cloudflare',
+      status: 'up',
+      recorded_at: baseNow + 2 * 60_000,
     });
 
     // Next run transitions down -> degraded -> up within a single batch (duplicate service ID)
+    const queriesBeforeSecond = store.queries.length;
     const second = await recordOutageSnapshots(
       store.db,
       [
@@ -406,6 +430,11 @@ describe('history persistence and aggregation (src/history.ts)', () => {
     );
 
     expect(second).toEqual({ snapshotsInserted: 2, transitionsInserted: 2 });
+    expect(
+      store.queries
+        .slice(queriesBeforeSecond)
+        .filter((q) => q.startsWith('INSERT INTO service_latest_status')).length,
+    ).toBe(2);
     expect(store.transitions[0].previous_status).toBe('down');
     expect(store.transitions[0].next_status).toBe('degraded');
     expect(store.transitions[1].previous_status).toBe('degraded');
@@ -416,7 +445,8 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       recorded_at: baseNow + 5 * 60_000,
     });
 
-    // Following run with 'up' emits no spurious transition
+    // Following run with unchanged 'up' -> 'up' emits no transition and skips service_latest_status write
+    const queriesBeforeThird = store.queries.length;
     const third = await recordOutageSnapshots(
       store.db,
       [makeOutage({ id: 'github', title: 'GitHub', status: 'up', latencyMs: 90 })],
@@ -424,6 +454,16 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       baseNow + 10 * 60_000,
     );
     expect(third).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
+    expect(
+      store.queries
+        .slice(queriesBeforeThird)
+        .some((q) => q.startsWith('INSERT INTO service_latest_status')),
+    ).toBe(false);
+    expect(store.latestStatuses.get('github')).toEqual({
+      service_id: 'github',
+      status: 'up',
+      recorded_at: baseNow + 5 * 60_000,
+    });
   });
 
   it('returns simulated fallback when no snapshots exist in the queried window', async () => {

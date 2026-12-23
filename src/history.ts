@@ -207,9 +207,11 @@ export async function recordOutageSnapshots(
     );
     snapshotsInserted += 1;
 
-    statements.push(db.prepare(upsertLatestStatusSql).bind(outage.id, outage.status, nowMs));
-
     const prevStatus = previousByService.get(outage.id) ?? null;
+    if (prevStatus !== outage.status) {
+      statements.push(db.prepare(upsertLatestStatusSql).bind(outage.id, outage.status, nowMs));
+    }
+
     const hasChanged =
       prevStatus === null ? outage.status !== 'up' : prevStatus !== outage.status;
 
