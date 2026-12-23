@@ -618,6 +618,14 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         summary: string;
         transitioned_at: number;
       }> = [];
+      const latestStatuses = new Map<
+        string,
+        {
+          service_id: string;
+          status: 'up' | 'degraded' | 'down';
+          recorded_at: number;
+        }
+      >();
       let nextSnapshotId = 1;
       let nextTransitionId = 1;
 
@@ -631,21 +639,27 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
             results: [{ latest }],
           };
         }
-        if (sql.startsWith('SELECT s.service_id, s.status FROM status_snapshots s')) {
-          const latest = new Map<string, (typeof snapshots)[number]>();
-          for (const row of snapshots) {
-            const cur = latest.get(row.service_id);
-            if (!cur || row.recorded_at >= cur.recorded_at) {
-              latest.set(row.service_id, row);
-            }
-          }
+        if (sql === 'SELECT service_id, status FROM service_latest_status') {
           return {
             success: true,
-            results: Array.from(latest.values()).map((r) => ({
+            results: Array.from(latestStatuses.values()).map((r) => ({
               service_id: r.service_id,
               status: r.status,
             })),
           };
+        }
+        if (
+          sql.startsWith(
+            'INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE',
+          )
+        ) {
+          const [service_id, status, recorded_at] = params as [
+            string,
+            'up' | 'degraded' | 'down',
+            number,
+          ];
+          latestStatuses.set(service_id, { service_id, status, recorded_at });
+          return { success: true, results: [] };
         }
         if (sql.startsWith('INSERT INTO status_snapshots')) {
           const [service_id, service_name, provider, status, latency_ms, recorded_at] = params as [
@@ -767,7 +781,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         },
       };
 
-      return { db, snapshots, transitions };
+      return { db, snapshots, latestStatuses, transitions };
     }
 
     it('returns simulated mode and headers for /api/history when env.DB is unbound', async () => {
@@ -839,6 +853,11 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(mock.snapshots.length).toBe(1);
       expect(mock.snapshots[0].service_id).toBe('pingdom-501');
       expect(mock.snapshots[0].provider).toBe('pingdom');
+      expect(mock.latestStatuses.get('pingdom-501')).toEqual({
+        service_id: 'pingdom-501',
+        status: 'down',
+        recorded_at: now,
+      });
       expect(mock.transitions.length).toBe(1);
 
       const res = await worker.fetch(

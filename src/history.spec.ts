@@ -34,35 +34,50 @@ interface TransitionRecord {
   transitioned_at: number;
 }
 
+interface LatestStatusRecord {
+  service_id: string;
+  status: 'up' | 'degraded' | 'down';
+  recorded_at: number;
+}
+
 function createInMemoryD1(): {
   db: D1Database;
   snapshots: SnapshotRecord[];
+  latestStatuses: Map<string, LatestStatusRecord>;
   transitions: TransitionRecord[];
+  queries: string[];
 } {
   let snapshots: SnapshotRecord[] = [];
+  const latestStatuses = new Map<string, LatestStatusRecord>();
   let transitions: TransitionRecord[] = [];
+  const queries: string[] = [];
   let nextSnapshotId = 1;
   let nextTransitionId = 1;
 
   const execute = (query: string, params: unknown[]): D1Result<any> => {
     const normalized = query.replace(/\s+/g, ' ').trim();
+    queries.push(normalized);
 
-    if (normalized.startsWith('SELECT s.service_id, s.status FROM status_snapshots s')) {
-      const latestByService = new Map<string, SnapshotRecord>();
-      for (const row of snapshots) {
-        const current = latestByService.get(row.service_id);
-        if (
-          !current ||
-          row.recorded_at > current.recorded_at ||
-          (row.recorded_at === current.recorded_at && row.id > current.id)
-        ) {
-          latestByService.set(row.service_id, row);
-        }
-      }
-      const results = Array.from(latestByService.values())
-        .sort((a, b) => a.id - b.id)
-        .map((r) => ({ service_id: r.service_id, status: r.status }));
+    if (normalized === 'SELECT service_id, status FROM service_latest_status') {
+      const results = Array.from(latestStatuses.values()).map((r) => ({
+        service_id: r.service_id,
+        status: r.status,
+      }));
       return { success: true, results };
+    }
+
+    if (
+      normalized.startsWith(
+        'INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE',
+      )
+    ) {
+      const [service_id, status, recorded_at] = params as [
+        string,
+        'up' | 'degraded' | 'down',
+        number,
+      ];
+      latestStatuses.set(service_id, { service_id, status, recorded_at });
+      return { success: true, results: [] };
     }
 
     if (normalized.startsWith('INSERT INTO status_snapshots')) {
@@ -203,9 +218,11 @@ function createInMemoryD1(): {
     get snapshots() {
       return snapshots;
     },
+    latestStatuses,
     get transitions() {
       return transitions;
     },
+    queries,
   };
 }
 
@@ -327,6 +344,86 @@ describe('history persistence and aggregation (src/history.ts)', () => {
     expect(store.snapshots[0].service_id).toBe('new-svc');
     expect(store.transitions.length).toBe(1);
     expect(store.transitions[0].service_id).toBe('new-svc');
+    // service_latest_status is never pruned by retention deletes
+    expect(store.latestStatuses.get('old-svc')).toEqual({
+      service_id: 'old-svc',
+      status: 'down',
+      recorded_at: expiredTime,
+    });
+    expect(store.latestStatuses.get('new-svc')).toEqual({
+      service_id: 'new-svc',
+      status: 'degraded',
+      recorded_at: baseNow,
+    });
+  });
+
+  it('reads previous status from service_latest_status (not status_snapshots) and upserts it on subsequent runs', async () => {
+    const store = createInMemoryD1();
+    // Seed conflicting state: status_snapshots says 'up', service_latest_status says 'down'
+    store.snapshots.push({
+      id: 1,
+      service_id: 'github',
+      service_name: 'GitHub',
+      provider: 'public-feeds',
+      status: 'up',
+      latency_ms: 80,
+      recorded_at: baseNow - 60_000,
+    });
+    store.latestStatuses.set('github', {
+      service_id: 'github',
+      status: 'down',
+      recorded_at: baseNow - 60_000,
+    });
+
+    const first = await recordOutageSnapshots(
+      store.db,
+      [makeOutage({ id: 'github', title: 'GitHub', status: 'down', latencyMs: 1200 })],
+      'public-feeds',
+      baseNow,
+    );
+
+    // No transition because service_latest_status was already 'down'
+    expect(first).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
+    expect(store.queries.some((q) => q.startsWith('SELECT') && q.includes('status_snapshots'))).toBe(
+      false,
+    );
+    expect(store.queries).toContain('SELECT service_id, status FROM service_latest_status');
+    expect(store.latestStatuses.get('github')).toEqual({
+      service_id: 'github',
+      status: 'down',
+      recorded_at: baseNow,
+    });
+
+    // Next run transitions down -> degraded -> up within a single batch (duplicate service ID)
+    const second = await recordOutageSnapshots(
+      store.db,
+      [
+        makeOutage({ id: 'github', title: 'GitHub', status: 'degraded', latencyMs: 600 }),
+        makeOutage({ id: 'github', title: 'GitHub', status: 'up', latencyMs: 95 }),
+      ],
+      'public-feeds',
+      baseNow + 5 * 60_000,
+    );
+
+    expect(second).toEqual({ snapshotsInserted: 2, transitionsInserted: 2 });
+    expect(store.transitions[0].previous_status).toBe('down');
+    expect(store.transitions[0].next_status).toBe('degraded');
+    expect(store.transitions[1].previous_status).toBe('degraded');
+    expect(store.transitions[1].next_status).toBe('up');
+    expect(store.latestStatuses.get('github')).toEqual({
+      service_id: 'github',
+      status: 'up',
+      recorded_at: baseNow + 5 * 60_000,
+    });
+
+    // Following run with 'up' emits no spurious transition
+    const third = await recordOutageSnapshots(
+      store.db,
+      [makeOutage({ id: 'github', title: 'GitHub', status: 'up', latencyMs: 90 })],
+      'public-feeds',
+      baseNow + 10 * 60_000,
+    );
+    expect(third).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
   });
 
   it('returns simulated fallback when no snapshots exist in the queried window', async () => {
