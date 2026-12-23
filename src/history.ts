@@ -168,7 +168,8 @@ export async function getLatestSnapshotTimestamp(db: D1Database): Promise<number
 
 /**
  * Persists a point-in-time snapshot for each outage, records any status transitions
- * relative to the latest stored snapshot per service, and prunes records older than 7 days.
+ * relative to the latest stored status per service, updates service_latest_status,
+ * and prunes historical records older than 7 days.
  */
 export async function recordOutageSnapshots(
   db: D1Database,
@@ -178,18 +179,7 @@ export async function recordOutageSnapshots(
 ): Promise<{ snapshotsInserted: number; transitionsInserted: number }> {
   const cutoffMs = nowMs - RETENTION_MS;
   const latestResult = await db
-    .prepare(
-      `SELECT s.service_id, s.status
-       FROM status_snapshots s
-       INNER JOIN (
-         SELECT service_id, MAX(recorded_at) AS max_recorded_at
-         FROM status_snapshots
-         GROUP BY service_id
-       ) latest
-         ON latest.service_id = s.service_id
-        AND latest.max_recorded_at = s.recorded_at
-       ORDER BY s.id ASC`,
-    )
+    .prepare(`SELECT service_id, status FROM service_latest_status`)
     .all<LatestStatusRow>();
 
   const previousByService = new Map<string, ServiceStatus>();
@@ -198,6 +188,7 @@ export async function recordOutageSnapshots(
   }
 
   const insertSnapshotSql = `INSERT INTO status_snapshots (service_id, service_name, provider, status, latency_ms, recorded_at) VALUES (?, ?, ?, ?, ?, ?)`;
+  const upsertLatestStatusSql = `INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE SET status = excluded.status, recorded_at = excluded.recorded_at`;
   const insertTransitionSql = `INSERT INTO status_transitions (service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
 
   const statements: D1PreparedStatement[] = [];
@@ -217,6 +208,10 @@ export async function recordOutageSnapshots(
     snapshotsInserted += 1;
 
     const prevStatus = previousByService.get(outage.id) ?? null;
+    if (prevStatus !== outage.status) {
+      statements.push(db.prepare(upsertLatestStatusSql).bind(outage.id, outage.status, nowMs));
+    }
+
     const hasChanged =
       prevStatus === null ? outage.status !== 'up' : prevStatus !== outage.status;
 
