@@ -13,6 +13,7 @@ import {
   recordOutageSnapshots,
   type D1Database,
 } from './history';
+import { handleMcpRequest } from './mcp';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
 export type { OutageDto } from './app/outage.models';
@@ -70,19 +71,28 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const origin = request.headers.get('Origin') || '*';
 
+    const url = new URL(request.url);
+
     // Handle CORS preflight
     if (request.method === 'OPTIONS') {
+      const isMcp = url.pathname === '/mcp';
       return new Response(null, {
         headers: {
           'Access-Control-Allow-Origin': origin,
-          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Methods': isMcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': isMcp
+            ? 'Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
+            : 'Content-Type, Authorization',
           'Access-Control-Max-Age': '86400',
         },
       });
     }
 
-    const url = new URL(request.url);
+    // MCP Streamable HTTP endpoint (read-only)
+    if (url.pathname === '/mcp') {
+      const response = await handleMcpRequest(request, env.DB);
+      return addCorsHeaders(response, origin, { mcp: true });
+    }
 
     // API Routing
     if (url.pathname === '/api/outages') {
@@ -139,11 +149,16 @@ export default {
   },
 };
 
-function addCorsHeaders(response: Response, origin: string): Response {
+function addCorsHeaders(response: Response, origin: string, options?: { mcp?: boolean }): Response {
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  headers.set('Access-Control-Allow-Methods', options?.mcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS');
+  headers.set(
+    'Access-Control-Allow-Headers',
+    options?.mcp
+      ? 'Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
+      : 'Content-Type, Authorization',
+  );
   headers.set(
     'Access-Control-Expose-Headers',
     'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
