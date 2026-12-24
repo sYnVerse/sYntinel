@@ -1268,6 +1268,122 @@
   color: #f87171;
 }
 
+/* Active Incident Context Banner */
+.focus-incident-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  border-left: 3px solid #10B981;
+  background: rgba(16, 185, 129, 0.06);
+  min-width: 0;
+}
+
+.focus-incident-banner[data-status="degraded"] {
+  border-color: rgba(245, 158, 11, 0.34);
+  border-left-color: #F59E0B;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.focus-incident-banner[data-status="down"] {
+  border-color: rgba(239, 68, 68, 0.36);
+  border-left-color: #EF4444;
+  background: rgba(239, 68, 68, 0.09);
+}
+
+.focus-incident-banner__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.focus-incident-banner__header {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.focus-incident-banner__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10B981;
+  flex-shrink: 0;
+}
+
+.focus-incident-banner[data-status="degraded"] .focus-incident-banner__dot {
+  background: #F59E0B;
+}
+
+.focus-incident-banner[data-status="down"] .focus-incident-banner__dot {
+  background: #EF4444;
+}
+
+.focus-incident-banner__label {
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #34d399;
+}
+
+.focus-incident-banner[data-status="degraded"] .focus-incident-banner__label {
+  color: #fbbf24;
+}
+
+.focus-incident-banner[data-status="down"] .focus-incident-banner__label {
+  color: #f87171;
+}
+
+.focus-incident-banner__desc {
+  margin: 0;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: rgba(226, 232, 240, 0.92);
+  word-break: break-word;
+}
+
+.focus-incident-banner__link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.focus-incident-banner__link:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #e0f2fe;
+}
+
+.focus-incident-banner__link:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.85);
+  outline-offset: 2px;
+}
+
 /* Card 3: Incident Log Feed */
 .focus-dashboard-logs-card {
   min-height: 9rem;
@@ -1443,6 +1559,12 @@
     align-items: flex-start;
   }
 
+  .focus-incident-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+  }
+
   .focus-uptime-strip {
     gap: 2px;
   }
@@ -1459,6 +1581,7 @@
 
   .focus-pill-btn,
   .focus-service-pill,
+  .focus-incident-banner__link,
   .focus-transition-row--clickable,
   .focus-uptime-cell,
   .focus-health-bar__seg {
