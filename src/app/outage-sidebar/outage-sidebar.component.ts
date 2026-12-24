@@ -27,6 +27,7 @@ import {
   type OutageStatusFilter,
 } from '../outage-filters';
 import type {
+  RegionalProbeMetricDto,
   ServiceHistoryResponseDto,
   StatusTransitionDto,
   UptimeBucketStatus,
@@ -314,6 +315,11 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
 
   get liveTransitions(): StatusTransitionDto[] {
     return this.hasLiveHistory && this.serviceHistory ? this.serviceHistory.transitions : [];
+  }
+
+  get regionalLatencyMetrics(): RegionalProbeMetricDto[] {
+    const metrics = this.hasLiveHistory ? this.serviceHistory?.regionalLatency : undefined;
+    return Array.isArray(metrics) ? metrics : [];
   }
 
   formatTransitionTime(epochMs: number): string {

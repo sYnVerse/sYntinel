@@ -559,4 +559,68 @@ describe('OutageSidebarComponent', () => {
       expect(component.panelWidthDragActive).toBe(false);
     });
   });
+
+  it('renders Globalping regional latency breakdown when present and falls back cleanly when absent', () => {
+    const outage = makeOutage({
+      id: 'statuspage-cloudflare',
+      markerId: 'statuspage-cloudflare',
+      title: 'Cloudflare',
+      platform: 'public-feeds',
+      latencyMs: 64,
+    });
+    component.outage = outage;
+    component.allOutages = [outage];
+    component.dataLoaded = true;
+    component.apiMode = 'live';
+    component.currentSimulation = 'none';
+    component.serviceHistory = {
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: 'statuspage-cloudflare',
+      hours: 24,
+      generatedAt: 1700000000000,
+      uptimePercent: 100,
+      totalSamples: 10,
+      buckets: [],
+      latencySeries: [],
+      transitions: [],
+      regionalLatency: [
+        {
+          serviceId: 'statuspage-cloudflare',
+          region: 'NA',
+          target: '1.1.1.1',
+          protocol: 'ping',
+          rttMs: 12,
+          packetLoss: 0,
+          status: 'ok',
+          measuredAt: 1700000000000,
+        },
+        {
+          serviceId: 'statuspage-cloudflare',
+          region: 'EU',
+          target: '1.1.1.1',
+          protocol: 'ping',
+          rttMs: 88,
+          packetLoss: 25,
+          status: 'degraded',
+          measuredAt: 1700000000000,
+        },
+      ],
+    };
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const panel = el.querySelector('[data-testid="sidebar-regional-latency"]');
+    expect(panel).not.toBeNull();
+    expect(panel?.textContent).toContain('NA');
+    expect(panel?.textContent).toContain('12 ms');
+    expect(panel?.textContent).toContain('25% loss');
+
+    component.serviceHistory = {
+      ...component.serviceHistory,
+      regionalLatency: undefined,
+    };
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="sidebar-regional-latency"]')).toBeNull();
+  });
 });

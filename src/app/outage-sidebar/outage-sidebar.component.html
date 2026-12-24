@@ -77,7 +77,7 @@
           <!-- Metric Cards Grid -->
           <div class="monitor-metrics-grid">
             <div class="metric-card">
-              <span class="card-label">Latency</span>
+              <span class="card-label">{{ regionalLatencyMetrics.length > 0 ? 'Feed TTFB' : 'Latency' }}</span>
               <span class="card-value" [style.color]="outage.status === 'down' ? '#EF4444' : outage.status === 'degraded' ? '#F59E0B' : '#10B981'">
                 {{ outage.latencyMs | number }} ms
               </span>
@@ -93,6 +93,28 @@
               <span class="card-value card-value--small">{{ outage.platform.toUpperCase() }} API</span>
             </div>
           </div>
+
+          @if (regionalLatencyMetrics.length > 0) {
+            <div class="regional-latency-panel" data-testid="sidebar-regional-latency" aria-label="Multi-region Globalping latency">
+              <div class="regional-latency-header">
+                <span class="card-label">Regional Latency (Globalping)</span>
+                <span class="regional-latency-target">{{ regionalLatencyMetrics[0].target }}</span>
+              </div>
+              <div class="regional-latency-grid">
+                @for (metric of regionalLatencyMetrics; track metric.region) {
+                  <div class="regional-latency-pill" [attr.data-region-status]="metric.status">
+                    <span class="regional-latency-region">{{ metric.region }}</span>
+                    <span class="regional-latency-rtt">
+                      {{ metric.rttMs !== null ? (metric.rttMs | number) + ' ms' : 'N/A' }}
+                    </span>
+                    @if (metric.packetLoss !== null && metric.packetLoss > 0) {
+                      <span class="regional-latency-loss">{{ metric.packetLoss }}% loss</span>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          }
         </div>
 
         <div class="outage-desc-heading">

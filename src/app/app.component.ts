@@ -18,6 +18,7 @@ import {
   type GlobeNetworkLayers,
 } from './globe-view/network-layers';
 import type {
+  RegionalProbeMetricDto,
   ServiceHistoryResponseDto,
   ServiceStatus,
   StatusTransitionDto,
@@ -359,6 +360,13 @@ export class AppComponent implements OnInit, OnDestroy {
       avgMs: Math.round(sum / series.length),
       peakMs: peak,
     };
+  }
+
+  get focusRegionalLatency(): RegionalProbeMetricDto[] {
+    if (!this.hasFocusLiveHistory || !this.focusHistory?.regionalLatency) {
+      return [];
+    }
+    return this.focusHistory.regionalLatency.slice(0, 6);
   }
 
   get focusFleetCounts(): {
