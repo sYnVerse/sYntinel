@@ -176,36 +176,143 @@
           } @else if (allOutages.length === 0) {
             <p class="stream-browse-empty">All systems operational. No active incidents detected.</p>
           } @else {
-            <ul class="stream-browse-list">
-              @for (s of sortedBrowseOutages; track s.markerId) {
-                <li>
+            <div class="sidebar-filter-toolbar" aria-label="Filter monitored services">
+              <div class="sidebar-search-row">
+                <input
+                  type="search"
+                  class="sidebar-search-input"
+                  data-testid="sidebar-search-input"
+                  placeholder="Search service, region, or incident…"
+                  [value]="searchQuery"
+                  (input)="onSearchInput($event)"
+                  aria-label="Search services"
+                />
+                @if (searchQuery) {
                   <button
                     type="button"
-                    class="stream-browse-card"
-                    [class.stream-browse-card--active]="isActiveBrowseCard(s)"
-                    [attr.data-active-status]="s.status"
-                    (click)="pickOutageFromBrowse(s)"
+                    class="sidebar-search-clear"
+                    (click)="onClearSearch()"
+                    aria-label="Clear search"
                   >
-                    <div class="outage-browse-card-content">
-                      <img [src]="s.thumbnail" class="outage-browse-logo" alt="" />
-                      <div class="outage-browse-details">
-                        <div class="outage-browse-row">
-                          <span class="stream-browse-card-title">{{ s.title }}</span>
-                          <span class="outage-browse-status-dot" [attr.data-status]="s.status" aria-hidden="true"></span>
-                        </div>
-                        <div class="outage-browse-row outage-browse-row--meta">
-                          <span class="outage-card-platform-tag" [attr.data-platform]="s.platform">
-                            {{ s.platform === 'simulated' ? 'Simulated' : s.platform.toUpperCase() }}
-                          </span>
-                          <span class="stream-browse-card-views">{{ s.latencyMs | number }} ms</span>
-                          <span class="stream-browse-card-desc">{{ s.description }}</span>
+                    &times;
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="sidebar-stack-toggle"
+                  [class.sidebar-stack-toggle--active]="myStackOnly"
+                  [attr.aria-pressed]="myStackOnly"
+                  data-testid="my-stack-toggle"
+                  (click)="toggleMyStackOnly()"
+                >
+                  ★ My Stack Only
+                  @if (pinnedIds.size > 0) {
+                    <span class="sidebar-stack-count">{{ pinnedIds.size }}</span>
+                  }
+                </button>
+              </div>
+
+              <div class="sidebar-filter-chips" role="group" aria-label="Filter by status">
+                @for (opt of statusFilterOptions; track opt.value) {
+                  <button
+                    type="button"
+                    class="sidebar-filter-chip"
+                    [class.sidebar-filter-chip--active]="statusFilters.has(opt.value)"
+                    [attr.aria-pressed]="statusFilters.has(opt.value)"
+                    [attr.data-status-filter]="opt.value"
+                    (click)="toggleStatusFilter(opt.value)"
+                  >
+                    {{ opt.label }}
+                  </button>
+                }
+              </div>
+
+              <div class="sidebar-filter-chips" role="group" aria-label="Filter by category">
+                @for (cat of categoryFilterOptions; track cat) {
+                  <button
+                    type="button"
+                    class="sidebar-filter-chip sidebar-filter-chip--category"
+                    [class.sidebar-filter-chip--active]="categoryFilters.has(cat)"
+                    [attr.aria-pressed]="categoryFilters.has(cat)"
+                    [attr.data-category-filter]="cat"
+                    (click)="toggleCategoryFilter(cat)"
+                  >
+                    {{ cat }}
+                  </button>
+                }
+              </div>
+
+              @if (myStackOnly) {
+                <div
+                  class="my-stack-banner"
+                  [attr.data-stack-state]="myStackSummary.state"
+                  data-testid="my-stack-banner"
+                  role="status"
+                >
+                  @if (myStackSummary.state === 'empty') {
+                    No pinned services yet — click the star icon on any service to add it to My Stack.
+                  } @else if (myStackSummary.state === 'healthy') {
+                    All {{ myStackSummary.total }} pinned {{ myStackSummary.total === 1 ? 'service is' : 'services are' }} operational.
+                  } @else {
+                    {{ myStackSummary.impacted }} of {{ myStackSummary.total }} pinned services impacted ({{ myStackSummary.down }} down, {{ myStackSummary.degraded }} degraded).
+                  }
+                </div>
+              }
+            </div>
+
+            @if (filteredBrowseOutages.length === 0) {
+              <div class="stream-browse-empty sidebar-filtered-empty" data-testid="filtered-empty-state">
+                <p>No services match your active filters.</p>
+                @if (filtersActive) {
+                  <button type="button" class="sidebar-clear-filters-btn" (click)="onClearAllFilters()">
+                    Clear filters
+                  </button>
+                }
+              </div>
+            } @else {
+              <ul class="stream-browse-list">
+                @for (s of filteredBrowseOutages; track s.markerId) {
+                  <li class="stream-browse-item">
+                    <button
+                      type="button"
+                      class="stream-browse-card"
+                      [class.stream-browse-card--active]="isActiveBrowseCard(s)"
+                      [attr.data-active-status]="s.status"
+                      (click)="pickOutageFromBrowse(s)"
+                    >
+                      <div class="outage-browse-card-content">
+                        <img [src]="s.thumbnail" class="outage-browse-logo" alt="" />
+                        <div class="outage-browse-details">
+                          <div class="outage-browse-row">
+                            <span class="stream-browse-card-title">{{ s.title }}</span>
+                            <span class="outage-browse-status-dot" [attr.data-status]="s.status" aria-hidden="true"></span>
+                          </div>
+                          <div class="outage-browse-row outage-browse-row--meta">
+                            <span class="outage-card-platform-tag" [attr.data-platform]="s.platform">
+                              {{ s.platform === 'simulated' ? 'Simulated' : s.platform.toUpperCase() }}
+                            </span>
+                            <span class="stream-browse-card-views">{{ s.latencyMs | number }} ms</span>
+                            <span class="stream-browse-card-desc">{{ s.description }}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </button>
-                </li>
-              }
-            </ul>
+                    </button>
+                    <button
+                      type="button"
+                      class="sidebar-pin-btn"
+                      [class.sidebar-pin-btn--pinned]="isPinned(s.id)"
+                      [attr.aria-pressed]="isPinned(s.id)"
+                      [attr.aria-label]="isPinned(s.id) ? 'Unpin from My Stack' : 'Pin to My Stack'"
+                      [attr.title]="(isPinned(s.id) ? 'Unpin ' : 'Pin ') + s.title"
+                      [attr.data-testid]="'pin-service-' + s.id"
+                      (click)="onPinClick($event, s.id)"
+                    >
+                      {{ isPinned(s.id) ? '★' : '☆' }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
           }
         </div>
       </div>
