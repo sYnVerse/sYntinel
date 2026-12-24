@@ -32,6 +32,19 @@ export interface StatusTransitionDto {
   transitionedAt: number;
 }
 
+export type ProbeRegion = 'NA' | 'EU' | 'APAC';
+
+export interface RegionalProbeMetricDto {
+  serviceId: string;
+  region: ProbeRegion;
+  target: string;
+  protocol: 'ping' | 'http';
+  rttMs: number | null;
+  packetLoss: number | null;
+  status: 'ok' | 'degraded' | 'failed';
+  measuredAt: number;
+}
+
 export interface ServiceHistoryResponseDto {
   mode: HistoryMode;
   provider: string;
@@ -43,4 +56,5 @@ export interface ServiceHistoryResponseDto {
   buckets: HistoryBucketDto[];
   latencySeries: LatencyPointDto[];
   transitions: StatusTransitionDto[];
+  regionalLatency?: RegionalProbeMetricDto[];
 }
