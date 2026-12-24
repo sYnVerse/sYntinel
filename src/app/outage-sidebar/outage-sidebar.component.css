@@ -969,3 +969,148 @@
 .panel--resizing .radio-toggle {
   pointer-events: none;
 }
+
+.outage-desc-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.share-link-btn {
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.share-link-btn--copied {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.incident-drawer-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+  padding: 0.7rem;
+  border-radius: 8px;
+  background: rgba(15, 23, 36, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.incident-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.incident-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.incident-meta-label {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.78);
+}
+
+.incident-meta-value {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.68rem;
+  color: #f1f5f9;
+}
+
+.incident-components,
+.incident-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.incident-component-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.incident-component-chip {
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.incident-timeline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.incident-timeline-item {
+  padding: 0.4rem 0.55rem;
+  border-left: 2px solid rgba(56, 189, 248, 0.55);
+  background: rgba(10, 14, 22, 0.45);
+  border-radius: 0 6px 6px 0;
+}
+
+.incident-timeline-status {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.56rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  margin-right: 0.45rem;
+}
+
+.incident-timeline-time {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.56rem;
+  color: rgba(148, 163, 184, 0.78);
+}
+
+.incident-timeline-body {
+  margin: 0.15rem 0 0;
+  font-size: 0.7rem;
+  color: rgba(226, 232, 240, 0.9);
+}
+
+.drawer-status-filter-bar {
+  display: flex;
+  gap: 0.35rem;
+  margin-bottom: 0.55rem;
+}
+
+.drawer-status-filter-btn {
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 23, 36, 0.55);
+  color: rgba(203, 213, 225, 0.85);
+  font-size: 0.6rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawer-status-filter-btn--active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+}

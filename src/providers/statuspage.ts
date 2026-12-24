@@ -317,6 +317,37 @@ export function parseStatuspageSummary(
     typeof data.page?.updated_at === 'string' ? Date.parse(data.page.updated_at) : NaN;
   const timestamp = Number.isFinite(parsedUpdated) ? parsedUpdated : Date.now();
 
+  const affectedComponents = Array.isArray(data.components)
+    ? data.components
+        .filter((comp): comp is StatuspageComponent => {
+          if (!comp || typeof comp !== 'object') return false;
+          const st = typeof comp.status === 'string' ? comp.status.trim().toLowerCase() : '';
+          return !HEALTHY_COMPONENT_STATUSES.has(st) && typeof comp.name === 'string' && comp.name.trim().length > 0;
+        })
+        .map((comp) => comp.name!.trim())
+        .slice(0, 12)
+    : [];
+
+  const incidentUpdates =
+    activeIncident && Array.isArray(activeIncident.incident_updates)
+      ? activeIncident.incident_updates
+          .filter((u): u is StatuspageIncidentUpdate => Boolean(u && typeof u.body === 'string' && u.body.trim()))
+          .slice(0, 6)
+          .map((u) => {
+            const parsed = typeof u.created_at === 'string' ? Date.parse(u.created_at) : NaN;
+            return {
+              ...(typeof u.status === 'string' && u.status.trim() ? { status: u.status.trim() } : {}),
+              body: truncateText(u.body!.trim(), 240),
+              ...(Number.isFinite(parsed) ? { timestamp: parsed } : {}),
+            };
+          })
+      : [];
+
+  const rawStartedAt =
+    activeIncident && typeof activeIncident.created_at === 'string'
+      ? Date.parse(activeIncident.created_at)
+      : NaN;
+
   return {
     id: `statuspage-${provider.slug}`,
     title: provider.name,
@@ -330,6 +361,9 @@ export function parseStatuspageSummary(
     platform: 'statuspage',
     status,
     service: provider.slug,
+    ...(affectedComponents.length > 0 ? { affectedComponents } : {}),
+    ...(incidentUpdates.length > 0 ? { incidentUpdates } : {}),
+    ...(Number.isFinite(rawStartedAt) ? { startedAt: rawStartedAt } : {}),
     timestamp,
   };
 }

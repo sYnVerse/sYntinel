@@ -30,6 +30,11 @@ import {
   formatUtcTime,
 } from './history.service';
 import type { GlobeOutagePoint } from './outage.models';
+import {
+  applyShareableUrlState,
+  parseShareableUrlState,
+  type ShareableStatusFilter,
+} from './url-state';
 import { OutageSidebarComponent } from './outage-sidebar/outage-sidebar.component';
 
 /**
@@ -608,6 +613,26 @@ export class AppComponent implements OnInit, OnDestroy {
 
   selectedOutage: GlobeOutagePoint | null = null;
   allOutages: GlobeOutagePoint[] = [];
+  activeStatusFilter: ShareableStatusFilter | null = null;
+  visibleGlobeMarkerIds: ReadonlySet<string> | null = null;
+
+  private recomputeVisibleGlobeMarkerIds(): void {
+    if (!this.activeStatusFilter) {
+      this.visibleGlobeMarkerIds = null;
+      return;
+    }
+    this.visibleGlobeMarkerIds = new Set(
+      this.allOutages
+        .filter((o) => o.status === this.activeStatusFilter)
+        .map((o) => o.markerId),
+    );
+  }
+
+  onStatusFilterChange(status: ShareableStatusFilter | null): void {
+    this.activeStatusFilter = status;
+    this.recomputeVisibleGlobeMarkerIds();
+    this.syncUrlQueryParams();
+  }
   
   private sidebarExplicitOpen = false;
   private panelCloseAnimationStarted = false;
@@ -744,6 +769,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.apiMode = event.mode;
     this.apiProvider = event.provider;
     this.dataLoaded = true;
+    this.recomputeVisibleGlobeMarkerIds();
     
     // Maintain selection reference if outages list refreshes
     let fallbackSelected = false;
@@ -768,10 +794,11 @@ export class AppComponent implements OnInit, OnDestroy {
       this.portableUiActive = this.portableUiMql.matches;
       this.portableUiMql.addEventListener('change', this.onPortableUiChange);
     }
-    const u = new URL(window.location.href);
-    const rawOutage = u.searchParams.get('outage');
-    this.initialOutageQuery = rawOutage?.trim() ? rawOutage.trim() : null;
-    this.focusMode = parseFocusQueryParam(u.searchParams.get('focus'));
+    const parsed = parseShareableUrlState(window.location.search);
+    this.initialOutageQuery = parsed.serviceId;
+    this.activeStatusFilter = parsed.statusFilter;
+    this.focusMode = parsed.focusMode;
+    this.recomputeVisibleGlobeMarkerIds();
     if (this.focusMode) {
       this.layersMenuOpen = false;
       this.panelCloseAnimationStarted = false;
@@ -846,26 +873,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private syncUrlQueryParams(): void {
     if (typeof window === 'undefined') return;
-    const u = new URL(window.location.href);
-    if (this.selectedOutage?.markerId) {
-      u.searchParams.set('outage', this.selectedOutage.markerId);
-    } else {
-      u.searchParams.delete('outage');
-    }
-    if (this.focusMode) {
-      u.searchParams.set('focus', '1');
-    } else {
-      u.searchParams.delete('focus');
-    }
-    window.history.replaceState(window.history.state, '', u.toString());
+    const nextUrl = applyShareableUrlState(window.location.href, {
+      serviceId: this.selectedOutage?.markerId ?? null,
+      statusFilter: this.activeStatusFilter,
+      focusMode: this.focusMode,
+    });
+    window.history.replaceState(window.history.state, '', nextUrl);
   }
-}
-
-function parseFocusQueryParam(raw: string | null): boolean {
-  if (raw === null) return false;
-  const v = raw.trim().toLowerCase();
-  if (v === '' || v === '1' || v === 'true' || v === 'yes' || v === 'on') {
-    return true;
-  }
-  return false;
 }

@@ -15,7 +15,12 @@ import {
   inject,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
-import type { GlobeOutagePoint } from '../outage.models';
+import type { GlobeOutagePoint, IncidentTimelineUpdateDto } from '../outage.models';
+import {
+  formatElapsedDuration,
+  formatIncidentTimestampUtc,
+  type ShareableStatusFilter,
+} from '../url-state';
 import type {
   ServiceHistoryResponseDto,
   StatusTransitionDto,
@@ -53,6 +58,20 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
   @Input() dataLoaded = false;
   @Input() apiMode: 'live' | 'simulated' | 'loading' | 'unavailable' = 'loading';
   @Input() apiProvider = 'loading';
+  @Input() activeStatusFilter: ShareableStatusFilter | null = null;
+
+  shareLinkCopied = false;
+  private shareLinkResetId: ReturnType<typeof setTimeout> | null = null;
+
+  readonly drawerStatusFilterOptions: ReadonlyArray<{
+    value: ShareableStatusFilter | null;
+    label: string;
+  }> = [
+    { value: null, label: 'All' },
+    { value: 'down', label: 'Down' },
+    { value: 'degraded', label: 'Degraded' },
+    { value: 'up', label: 'Up' },
+  ];
 
   get appMode(): 'live' | 'simulated' | 'loading' | 'unavailable' {
     return this.apiMode;
@@ -86,6 +105,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
   @Output() simulationChange = new EventEmitter<string>();
   @Output() resizeActiveChange = new EventEmitter<boolean>();
   @Output() layoutWidthPxChange = new EventEmitter<number>();
+  @Output() statusFilterChange = new EventEmitter<ShareableStatusFilter | null>();
 
   @ViewChild('panelRef', { read: ElementRef })
   panelRef?: ElementRef<HTMLElement>;
@@ -109,8 +129,66 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     return active === 0 ? 'All systems operational' : (active === 1 ? '1 active incident' : `${active} active incidents`);
   }
 
+  get incidentRegionLabel(): string {
+    if (!this.outage) return 'Unknown';
+    if (this.outage.region?.trim()) return this.outage.region.trim();
+    return `${this.outage.latitude.toFixed(2)}, ${this.outage.longitude.toFixed(2)}`;
+  }
+
+  get incidentStartedAtLabel(): string {
+    if (!this.outage) return 'Unknown';
+    return formatIncidentTimestampUtc(this.outage.startedAt ?? this.outage.timestamp);
+  }
+
+  get incidentElapsedLabel(): string {
+    if (!this.outage) return 'Unknown';
+    if (this.outage.status === 'up' && !this.outage.startedAt) {
+      return 'Operational';
+    }
+    return formatElapsedDuration(this.outage.startedAt ?? this.outage.timestamp);
+  }
+
+  get incidentAffectedComponents(): string[] {
+    return Array.isArray(this.outage?.affectedComponents) ? this.outage!.affectedComponents! : [];
+  }
+
+  get incidentTimelineUpdates(): IncidentTimelineUpdateDto[] {
+    return Array.isArray(this.outage?.incidentUpdates) ? this.outage!.incidentUpdates! : [];
+  }
+
+  selectStatusFilter(filter: ShareableStatusFilter | null): void {
+    this.statusFilterChange.emit(filter);
+  }
+
+  async copyShareLink(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const url = window.location.href;
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      this.shareLinkCopied = true;
+      if (this.shareLinkResetId !== null) clearTimeout(this.shareLinkResetId);
+      this.shareLinkResetId = setTimeout(() => {
+        this.shareLinkCopied = false;
+        this.shareLinkResetId = null;
+        this.cdr.markForCheck();
+      }, 2000);
+      this.cdr.markForCheck();
+    }
+  }
+
   get sortedBrowseOutages(): GlobeOutagePoint[] {
-    return this.allOutages.slice().sort((a, b) => {
+    const source = this.activeStatusFilter
+      ? this.allOutages.filter((o) => o.status === this.activeStatusFilter)
+      : this.allOutages;
+    return source.slice().sort((a, b) => {
       const statusWeight = { down: 3, degraded: 2, up: 1 };
       const weightA = statusWeight[a.status] || 0;
       const weightB = statusWeight[b.status] || 0;
@@ -323,6 +401,10 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     if (this.closeTimer !== null) {
       clearTimeout(this.closeTimer);
       this.closeTimer = null;
+    }
+    if (this.shareLinkResetId !== null) {
+      clearTimeout(this.shareLinkResetId);
+      this.shareLinkResetId = null;
     }
     if (this.panelWidthDragActive) this.resizeActiveChange.emit(false);
   }
