@@ -547,6 +547,31 @@
   color: #34d399;
 }
 
+.outage-card-platform-tag[data-platform="custom"] {
+  border-color: rgba(34, 211, 238, 0.4);
+  background: rgba(34, 211, 238, 0.12);
+  color: #67e8f9;
+}
+
+.stream-browse-card--custom {
+  border-left: 2px solid rgba(34, 211, 238, 0.72);
+}
+
+.outage-category-badge {
+  margin-left: auto;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.12);
+  color: #67e8f9;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 /* Sidebar Mode Banner */
 .sidebar-mode-banner {
   display: flex;

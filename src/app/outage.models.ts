@@ -12,6 +12,8 @@ export interface OutageDto {
   platform: string;
   status: 'down' | 'degraded' | 'up';
   service: string;
+  category?: string;
+  httpStatus?: number | null;
   timestamp: number;
 }
 

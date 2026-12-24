@@ -25,6 +25,9 @@
         <div class="outage-header-row">
           <img [src]="outage.thumbnail" class="outage-service-logo" alt="" />
           <h2 class="title">{{ outage.title }}</h2>
+          @if (isMyService(outage)) {
+            <span class="outage-category-badge" data-category="my-services">My Services</span>
+          }
         </div>
 
         <!-- Premium System Monitor Widget -->
@@ -90,7 +93,7 @@
             </div>
             <div class="metric-card">
               <span class="card-label">Provider</span>
-              <span class="card-value card-value--small">{{ outage.platform.toUpperCase() }} API</span>
+              <span class="card-value card-value--small">{{ isMyService(outage) ? 'MY SERVICES' : outage.platform.toUpperCase() + ' API' }}</span>
             </div>
           </div>
         </div>
@@ -183,7 +186,9 @@
                     type="button"
                     class="stream-browse-card"
                     [class.stream-browse-card--active]="isActiveBrowseCard(s)"
+                    [class.stream-browse-card--custom]="isMyService(s)"
                     [attr.data-active-status]="s.status"
+                    [attr.data-category]="isMyService(s) ? 'my-services' : null"
                     (click)="pickOutageFromBrowse(s)"
                   >
                     <div class="outage-browse-card-content">
@@ -195,7 +200,7 @@
                         </div>
                         <div class="outage-browse-row outage-browse-row--meta">
                           <span class="outage-card-platform-tag" [attr.data-platform]="s.platform">
-                            {{ s.platform === 'simulated' ? 'Simulated' : s.platform.toUpperCase() }}
+                            {{ platformTagLabel(s) }}
                           </span>
                           <span class="stream-browse-card-views">{{ s.latencyMs | number }} ms</span>
                           <span class="stream-browse-card-desc">{{ s.description }}</span>
