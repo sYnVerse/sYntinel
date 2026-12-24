@@ -867,4 +867,59 @@ describe('AppComponent', () => {
     expect(badge).not.toBeNull();
     expect(badge.textContent?.trim()).toBe('No matching down transitions in this window');
   });
+
+  it('copies service and global badge markdown from Focus Mode and resets copied state', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const outage = makeOutage({ id: 'statuspage-cloudflare', title: 'Cloudflare' });
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.selectedOutage = outage;
+    component.focusScope = 'service';
+    component.onOutagesCatalog({
+      outages: [outage],
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+    fixture.detectChanges();
+
+    const copyBtn = fixture.nativeElement.querySelector(
+      '[data-testid="copy-badge-markdown"]',
+    ) as HTMLButtonElement;
+    expect(copyBtn).not.toBeNull();
+    expect(copyBtn.textContent?.trim()).toBe('Copy Badge Markdown');
+
+    copyBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    const origin = window.location.origin;
+    expect(writeText).toHaveBeenCalledWith(
+      `[![sYntinel Cloudflare status](${origin}/api/badge/statuspage-cloudflare.svg)](${origin}/?outage=statuspage-cloudflare&focus=1)`,
+    );
+    expect(component.badgeCopied).toBe(true);
+    expect(copyBtn.textContent?.trim()).toBe('Copied!');
+
+    vi.advanceTimersByTime(2000);
+    fixture.detectChanges();
+    expect(component.badgeCopied).toBe(false);
+    expect(copyBtn.textContent?.trim()).toBe('Copy Badge Markdown');
+
+    component.setFocusScope('fleet');
+    fixture.detectChanges();
+    copyBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(writeText).toHaveBeenLastCalledWith(
+      `[![sYntinel global status](${origin}/api/badge/global.svg)](${origin}/?focus=1)`,
+    );
+  });
 });

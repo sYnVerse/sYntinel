@@ -144,6 +144,34 @@
             </div>
 
             <div class="focus-dashboard-header-right">
+              <button
+                type="button"
+                class="focus-badge-copy-btn"
+                [class.focus-badge-copy-btn--copied]="badgeCopied"
+                data-testid="copy-badge-markdown"
+                [attr.aria-label]="badgeCopied ? 'Badge Markdown copied' : 'Copy Badge Markdown'"
+                [title]="focusBadgeMarkdown"
+                (click)="copyBadgeMarkdown()"
+              >
+                <svg
+                  class="focus-badge-copy-btn__icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  @if (badgeCopied) {
+                    <polyline points="20 6 9 17 4 12" />
+                  } @else {
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  }
+                </svg>
+                <span>{{ badgeCopied ? 'Copied!' : 'Copy Badge Markdown' }}</span>
+              </button>
               <div
                 class="focus-dashboard-status-tag"
                 [attr.data-status]="focusDashboardStatus"
