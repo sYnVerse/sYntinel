@@ -13,6 +13,12 @@ import {
   recordOutageSnapshots,
   type D1Database,
 } from './history';
+import {
+  hasConfiguredWebhook,
+  loadLatestStatusesMap,
+  processAlertTransitions,
+  resolveAlertConfig,
+} from './alerting';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
 export type { OutageDto } from './app/outage.models';
@@ -35,6 +41,11 @@ export interface Env {
   PINGDOM_API_TOKEN?: string;
   STATUSGATOR_API_KEY?: string;
   STATUSGATOR_API_TOKEN?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  SLACK_WEBHOOK_URL?: string;
+  NTFY_TOPIC_URL?: string;
+  ALERT_SERVICE_ALLOWLIST?: string;
+  ALERT_COOLDOWN_SECONDS?: string;
   DB?: D1Database;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
@@ -126,7 +137,31 @@ export default {
           typeof controller?.scheduledTime === 'number' && Number.isFinite(controller.scheduledTime)
             ? controller.scheduledTime
             : Date.now();
+        const alertConfig = resolveAlertConfig(env);
+        const alertsEnabled = hasConfiguredWebhook(alertConfig);
+        const previousStatuses = alertsEnabled
+          ? await loadLatestStatusesMap(db).catch((err) => {
+              console.error('Failed to load prior statuses for alerting:', err);
+              return null;
+            })
+          : null;
+
         await recordOutageSnapshots(db, result.outages, result.provider, nowMs);
+
+        if (alertsEnabled && previousStatuses) {
+          try {
+            await processAlertTransitions(
+              db,
+              previousStatuses,
+              result.outages,
+              result.provider,
+              alertConfig,
+              nowMs,
+            );
+          } catch (alertErr) {
+            console.error('Alert webhook processing failed (cron continues):', alertErr);
+          }
+        }
       } catch (err) {
         console.error('Scheduled history ingestion failed:', err);
       }
