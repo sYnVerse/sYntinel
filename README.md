@@ -147,6 +147,70 @@ When a Cloudflare D1 database is bound as `DB`, the Worker runs a 5-minute Cron 
    curl "http://localhost:8787/__scheduled?cron=*/5+*+*+*+*"
    ```
 
+## MCP Server (Model Context Protocol)
+
+sYntinel exposes a public, read-only Streamable HTTP MCP server with no authentication required:
+
+- **Endpoint:** `https://syntinel.christran.io/mcp`
+- **Server Card (SEP-1649):** `https://syntinel.christran.io/.well-known/mcp/server-card.json`
+- **Manifest (SEP-1960):** `https://syntinel.christran.io/.well-known/mcp`
+- **Tools:** `get_global_status`, `get_service_status`, `get_recent_transitions`, `get_service_history`
+
+### Client Setup
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http syntinel https://syntinel.christran.io/mcp
+```
+
+**VS Code (`.vscode/mcp.json`)**
+
+```json
+{
+  "servers": {
+    "syntinel": {
+      "type": "http",
+      "url": "https://syntinel.christran.io/mcp"
+    }
+  }
+}
+```
+
+**Cursor (`.cursor/mcp.json` or `~/.cursor/mcp.json`)**
+
+```json
+{
+  "mcpServers": {
+    "syntinel": {
+      "url": "https://syntinel.christran.io/mcp"
+    }
+  }
+}
+```
+
+**Gemini CLI (`~/.gemini/settings.json` or `.gemini/settings.json`)**
+
+```json
+{
+  "mcpServers": {
+    "syntinel": {
+      "httpUrl": "https://syntinel.christran.io/mcp"
+    }
+  }
+}
+```
+
+### Official MCP Registry Publishing
+
+Registry metadata lives in [`server.json`](server.json) under namespace `io.christran/syntinel`. Validate and publish manually with [`mcp-publisher`](https://github.com/modelcontextprotocol/registry):
+
+```bash
+mcp-publisher validate server.json
+mcp-publisher login dns --domain christran.io --private-key ~/.registry-key/key.pem
+mcp-publisher publish
+```
+
 ## Project Structure
 
 ```

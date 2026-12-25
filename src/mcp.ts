@@ -8,7 +8,18 @@ import type { ServiceStatus } from './app/history.models';
 export const MCP_SERVER_NAME = 'syntinel-mcp';
 export const MCP_SERVER_VERSION = '1.0.0';
 export const MCP_DEFAULT_PROTOCOL_VERSION = '2025-03-26';
+export const MCP_PUBLIC_ORIGIN = 'https://syntinel.christran.io';
+export const MCP_ENDPOINT_URL = `${MCP_PUBLIC_ORIGIN}/mcp`;
+export const MCP_SERVER_CARD_PATH = '/.well-known/mcp/server-card.json';
+export const MCP_SERVER_CARD_URL = `${MCP_PUBLIC_ORIGIN}${MCP_SERVER_CARD_PATH}`;
+export const MCP_MANIFEST_PATH = '/.well-known/mcp';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26']);
+const DISCOVERY_CACHE_CONTROL = 'public, max-age=300';
+const DISCOVERY_ALLOW_METHODS = 'GET, HEAD, OPTIONS';
+const DISCOVERY_CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': DISCOVERY_ALLOW_METHODS,
+};
 
 const DEFAULT_TRANSITIONS_LIMIT = 20;
 const MAX_TRANSITIONS_LIMIT = 50;
@@ -446,6 +457,119 @@ class InvalidToolArgsError extends Error {
     super(message);
     this.name = 'InvalidToolArgsError';
   }
+}
+
+export function buildMcpServerCard() {
+  return {
+    serverInfo: {
+      name: MCP_SERVER_NAME,
+      title: 'sYntinel MCP Server',
+      version: MCP_SERVER_VERSION,
+      description:
+        'Public, read-only MCP server exposing live global service health, status transitions, and 24-hour uptime/latency history from sYntinel.',
+    },
+    name: MCP_SERVER_NAME,
+    version: MCP_SERVER_VERSION,
+    protocolVersion: MCP_DEFAULT_PROTOCOL_VERSION,
+    supportedProtocolVersions: Array.from(SUPPORTED_PROTOCOL_VERSIONS),
+    transport: {
+      type: 'streamable-http',
+      endpoint: MCP_ENDPOINT_URL,
+    },
+    authentication: {
+      required: false,
+      type: 'none',
+      description: 'Public read-only endpoint; no authentication required.',
+    },
+    capabilities: {
+      tools: {
+        listChanged: false,
+      },
+    },
+    tools: MCP_TOOLS.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      annotations: tool.annotations,
+    })),
+    documentation: MCP_PUBLIC_ORIGIN,
+    repository: 'https://github.com/sYnVerse/sYntinel',
+  };
+}
+
+export function buildMcpManifest() {
+  return {
+    name: MCP_SERVER_NAME,
+    version: MCP_SERVER_VERSION,
+    protocolVersion: MCP_DEFAULT_PROTOCOL_VERSION,
+    endpoint: MCP_ENDPOINT_URL,
+    transport: 'streamable-http',
+    authentication: {
+      required: false,
+      type: 'none',
+    },
+    capabilities: {
+      tools: {
+        listChanged: false,
+      },
+    },
+    server_card: MCP_SERVER_CARD_URL,
+    tools: MCP_TOOLS.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      annotations: tool.annotations,
+    })),
+  };
+}
+
+function buildDiscoveryResponse(request: Request, payload: unknown): Response {
+  const baseHeaders: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    ...DISCOVERY_CORS_HEADERS,
+  };
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...baseHeaders,
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': DISCOVERY_CACHE_CONTROL,
+        'Access-Control-Allow-Headers': 'Content-Type, Accept',
+        'Access-Control-Max-Age': '86400',
+      },
+    });
+  }
+
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(JSON.stringify({ error: 'Method Not Allowed' }), {
+      status: 405,
+      headers: {
+        ...baseHeaders,
+        Allow: DISCOVERY_ALLOW_METHODS,
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  return new Response(request.method === 'HEAD' ? null : JSON.stringify(payload, null, 2), {
+    status: 200,
+    headers: {
+      ...baseHeaders,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': DISCOVERY_CACHE_CONTROL,
+    },
+  });
+}
+
+export function handleMcpServerCardRequest(request: Request): Response {
+  return buildDiscoveryResponse(request, buildMcpServerCard());
+}
+
+export function handleMcpManifestRequest(request: Request): Response {
+  return buildDiscoveryResponse(request, buildMcpManifest());
 }
 
 export async function handleMcpRequest(

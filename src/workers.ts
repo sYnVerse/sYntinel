@@ -28,7 +28,13 @@ import {
   renderStatusBadgeSvg,
   sanitizeBadgeLabel,
 } from './badge';
-import { handleMcpRequest } from './mcp';
+import {
+  MCP_MANIFEST_PATH,
+  MCP_SERVER_CARD_PATH,
+  handleMcpManifestRequest,
+  handleMcpRequest,
+  handleMcpServerCardRequest,
+} from './mcp';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
 export type { OutageDto } from './app/outage.models';
@@ -94,6 +100,17 @@ export default {
     const origin = request.headers.get('Origin') || '*';
 
     const url = new URL(request.url);
+
+    // MCP discovery endpoints (SEP-1649 Server Card & SEP-1960 Manifest)
+    // Handled before global OPTIONS and static asset/SPA fallbacks so CORS,
+    // Allow, nosniff, and Cache-Control headers stay exact.
+    if (url.pathname === MCP_SERVER_CARD_PATH) {
+      return handleMcpServerCardRequest(request);
+    }
+
+    if (url.pathname === MCP_MANIFEST_PATH) {
+      return handleMcpManifestRequest(request);
+    }
 
     // Handle CORS preflight
     if (request.method === 'OPTIONS') {

@@ -1,6 +1,18 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import worker from './workers';
-import { MCP_SERVER_NAME, MCP_TOOLS, handleMcpRequest } from './mcp';
+import {
+  MCP_DEFAULT_PROTOCOL_VERSION,
+  MCP_ENDPOINT_URL,
+  MCP_MANIFEST_PATH,
+  MCP_SERVER_CARD_PATH,
+  MCP_SERVER_CARD_URL,
+  MCP_SERVER_NAME,
+  MCP_SERVER_VERSION,
+  MCP_TOOLS,
+  handleMcpRequest,
+} from './mcp';
 import type { D1Database, D1PreparedStatement, D1Result } from './history';
 
 const dummyCtx: ExecutionContext = {
@@ -418,5 +430,162 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
     };
     expect(d1ErrJson.result.isError).toBe(true);
     expect(d1ErrJson.result.content[0].text).toContain('database query unavailable');
+  });
+});
+
+describe('MCP discovery endpoints & registry metadata', () => {
+  const assetsFallbackStub = {
+    fetch: vi.fn(async () => new Response('<html>SPA</html>', { status: 200 })),
+  };
+
+  function assertDiscoveryHeaders(response: Response, expectedCacheControl = 'public, max-age=300') {
+    expect(response.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Cache-Control')).toBe(expectedCacheControl);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
+  }
+
+  afterEach(() => {
+    assetsFallbackStub.fetch.mockClear();
+  });
+
+  it('serves SEP-1649 server card at /.well-known/mcp/server-card.json for GET, HEAD, OPTIONS, and 405 on unsupported methods', async () => {
+    const url = `https://syntinel.christran.io${MCP_SERVER_CARD_PATH}`;
+    const env = { ASSETS: assetsFallbackStub };
+
+    const getRes = await worker.fetch(new Request(url, { method: 'GET' }), env, dummyCtx);
+    expect(getRes.status).toBe(200);
+    assertDiscoveryHeaders(getRes);
+    const card = (await getRes.json()) as {
+      name: string;
+      version: string;
+      protocolVersion: string;
+      serverInfo: { name: string; version: string };
+      transport: { type: string; endpoint: string };
+      authentication: { required: boolean; type: string };
+      capabilities: { tools: { listChanged: boolean } };
+      tools: Array<{ name: string }>;
+    };
+    expect(card.name).toBe(MCP_SERVER_NAME);
+    expect(card.version).toBe(MCP_SERVER_VERSION);
+    expect(card.protocolVersion).toBe(MCP_DEFAULT_PROTOCOL_VERSION);
+    expect(card.serverInfo.name).toBe(MCP_SERVER_NAME);
+    expect(card.serverInfo.version).toBe(MCP_SERVER_VERSION);
+    expect(card.transport).toEqual({
+      type: 'streamable-http',
+      endpoint: MCP_ENDPOINT_URL,
+    });
+    expect(card.authentication.required).toBe(false);
+    expect(card.authentication.type).toBe('none');
+    expect(card.capabilities).toEqual({ tools: { listChanged: false } });
+    expect(card.tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name));
+
+    const headRes = await worker.fetch(new Request(url, { method: 'HEAD' }), env, dummyCtx);
+    expect(headRes.status).toBe(200);
+    assertDiscoveryHeaders(headRes);
+    expect(await headRes.text()).toBe('');
+
+    const optRes = await worker.fetch(
+      new Request(url, { method: 'OPTIONS', headers: { Origin: 'https://example.com' } }),
+      env,
+      dummyCtx,
+    );
+    expect(optRes.status).toBe(204);
+    assertDiscoveryHeaders(optRes);
+
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const badRes = await worker.fetch(new Request(url, { method }), env, dummyCtx);
+      expect(badRes.status).toBe(405);
+      expect(badRes.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+      assertDiscoveryHeaders(badRes, 'no-store');
+    }
+
+    expect(assetsFallbackStub.fetch).not.toHaveBeenCalled();
+  });
+
+  it('serves SEP-1960 manifest at /.well-known/mcp for GET, HEAD, OPTIONS, and 405 on unsupported methods', async () => {
+    const url = `https://syntinel.christran.io${MCP_MANIFEST_PATH}`;
+    const env = { ASSETS: assetsFallbackStub };
+
+    const getRes = await worker.fetch(new Request(url, { method: 'GET' }), env, dummyCtx);
+    expect(getRes.status).toBe(200);
+    assertDiscoveryHeaders(getRes);
+    const manifest = (await getRes.json()) as {
+      name: string;
+      version: string;
+      protocolVersion: string;
+      endpoint: string;
+      transport: string;
+      authentication: { required: boolean; type: string };
+      capabilities: { tools: { listChanged: boolean } };
+      server_card: string;
+      tools: Array<{ name: string }>;
+    };
+    expect(manifest.name).toBe(MCP_SERVER_NAME);
+    expect(manifest.version).toBe(MCP_SERVER_VERSION);
+    expect(manifest.protocolVersion).toBe(MCP_DEFAULT_PROTOCOL_VERSION);
+    expect(manifest.endpoint).toBe(MCP_ENDPOINT_URL);
+    expect(manifest.transport).toBe('streamable-http');
+    expect(manifest.authentication).toEqual({ required: false, type: 'none' });
+    expect(manifest.capabilities).toEqual({ tools: { listChanged: false } });
+    expect(manifest.server_card).toBe(MCP_SERVER_CARD_URL);
+    expect(manifest.tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name));
+
+    const headRes = await worker.fetch(new Request(url, { method: 'HEAD' }), env, dummyCtx);
+    expect(headRes.status).toBe(200);
+    assertDiscoveryHeaders(headRes);
+    expect(await headRes.text()).toBe('');
+
+    const optRes = await worker.fetch(
+      new Request(url, { method: 'OPTIONS', headers: { Origin: 'https://example.com' } }),
+      env,
+      dummyCtx,
+    );
+    expect(optRes.status).toBe(204);
+    assertDiscoveryHeaders(optRes);
+
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const badRes = await worker.fetch(new Request(url, { method }), env, dummyCtx);
+      expect(badRes.status).toBe(405);
+      expect(badRes.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+      assertDiscoveryHeaders(badRes, 'no-store');
+    }
+
+    expect(assetsFallbackStub.fetch).not.toHaveBeenCalled();
+  });
+
+  it('validates repo-root server.json Official MCP Registry metadata', () => {
+    const raw = readFileSync(resolve(process.cwd(), 'server.json'), 'utf8');
+    const serverJson = JSON.parse(raw) as {
+      $schema: string;
+      name: string;
+      title?: string;
+      description: string;
+      version: string;
+      websiteUrl?: string;
+      repository?: { url: string; source: string };
+      remotes: Array<{ type: string; url: string }>;
+    };
+
+    expect(serverJson.$schema).toBe(
+      'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json',
+    );
+    expect(serverJson.name).toBe('io.christran/syntinel');
+    expect(serverJson.name).toMatch(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
+    expect(serverJson.description.length).toBeGreaterThanOrEqual(1);
+    expect(serverJson.description.length).toBeLessThanOrEqual(100);
+    expect(serverJson.version).toBe(MCP_SERVER_VERSION);
+    expect(serverJson.websiteUrl).toBe('https://syntinel.christran.io');
+    expect(serverJson.repository).toEqual({
+      url: 'https://github.com/sYnVerse/sYntinel',
+      source: 'github',
+    });
+    expect(serverJson.remotes).toEqual([
+      {
+        type: 'streamable-http',
+        url: MCP_ENDPOINT_URL,
+      },
+    ]);
   });
 });
