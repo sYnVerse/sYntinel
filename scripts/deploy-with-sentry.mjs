@@ -44,7 +44,8 @@ function removeSourceMaps(dir) {
   }
 }
 
-function uploadSourceMaps(dir, project) {
+function injectAndUploadSourceMaps(dir, project) {
+  run(SENTRY_BIN, ['sourcemaps', 'inject', dir], { SENTRY_PROJECT: project });
   const args = ['sourcemaps', 'upload', dir];
   if (release) {
     args.push('--release', release);
@@ -60,7 +61,7 @@ try {
   run('node', buildArgs);
 
   if (hasSentryToken) {
-    uploadSourceMaps(FRONTEND_DIR, frontendProject);
+    injectAndUploadSourceMaps(FRONTEND_DIR, frontendProject);
   }
 } finally {
   // Never expose .map files in dist/syntinel-angular/browser
@@ -71,10 +72,12 @@ if (hasSentryToken) {
   const workerOutDir = mkdtempSync(path.join(os.tmpdir(), 'syntinel-worker-'));
   try {
     run('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', workerOutDir]);
-    uploadSourceMaps(workerOutDir, serverProject);
+    injectAndUploadSourceMaps(workerOutDir, serverProject);
+    // Deploy the exact Debug-ID-injected Worker bundle
+    run('npx', ['wrangler', 'deploy', path.join(workerOutDir, 'workers.js'), '--config', 'wrangler.jsonc', '--no-bundle']);
   } finally {
     rmSync(workerOutDir, { recursive: true, force: true });
   }
+} else {
+  run('npx', ['wrangler', 'deploy']);
 }
-
-run('npx', ['wrangler', 'deploy']);

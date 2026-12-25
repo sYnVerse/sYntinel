@@ -29,7 +29,7 @@ if (environment.sentryDsn) {
     beforeSendSpan: scrubSpan,
     tracesSampleRate: environment.sentryTracesSampleRate,
     tracePropagationTargets: [/^\//],
-    replaysSessionSampleRate: 0.1,
+    replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 1.0,
   });
 }
