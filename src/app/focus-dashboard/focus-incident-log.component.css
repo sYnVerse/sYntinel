@@ -1,0 +1,265 @@
+:host {
+  display: block;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.focus-dashboard-logs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem;
+  border-radius: 0.7rem;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--glass-border-subtle);
+  min-width: 0;
+  min-height: 9rem;
+}
+
+.metric-label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.focus-card-mode-tag {
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.08rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+}
+
+.focus-card-mode-tag[data-history-mode="live"] {
+  color: var(--color-status-up-light);
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.focus-card-mode-tag[data-history-mode="simulated"] {
+  color: var(--color-status-degraded-light);
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.focus-control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.15rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--glass-border-subtle);
+}
+
+.focus-pill-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(203, 213, 225, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.focus-pill-btn:hover:not(:disabled):not(.focus-pill-btn--active) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.focus-pill-btn--active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+}
+
+.focus-pill-btn:focus-visible,
+.focus-transition-row--clickable:focus-visible {
+  outline: 2px solid rgba(125, 211, 252, 0.85);
+  outline-offset: 2px;
+}
+
+.focus-logs-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.focus-meta-sep {
+  color: rgba(148, 163, 184, 0.45);
+}
+
+.log-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 14rem;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.log-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.22rem 0.25rem;
+}
+
+.focus-transition-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.55rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(15, 23, 36, 0.4);
+  color: rgba(226, 232, 240, 0.9);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.focus-transition-row--clickable {
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.focus-transition-row--clickable:hover {
+  background: rgba(30, 41, 59, 0.68);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.focus-transition-service {
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.focus-transition-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.focus-transition-arrow {
+  color: rgba(148, 163, 184, 0.6);
+  font-size: 0.64rem;
+}
+
+.focus-transition-latency {
+  color: rgba(148, 163, 184, 0.85);
+  font-size: 0.64rem;
+  white-space: nowrap;
+}
+
+.focus-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+
+.focus-status-pill[data-status="up"] {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--color-status-up-light);
+}
+
+.focus-status-pill[data-status="degraded"] {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--color-status-degraded-light);
+}
+
+.focus-status-pill[data-status="down"] {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--color-status-down-light);
+}
+
+.focus-no-incidents-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-status-up-light);
+  font-size: 0.64rem;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+.focus-heartbeat-line {
+  padding: 0.18rem 0.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.focus-heartbeat-latency {
+  color: rgba(226, 232, 240, 0.9);
+  font-weight: 600;
+}
+
+.log-time {
+  flex-shrink: 0;
+  color: rgba(148, 163, 184, 0.68);
+  font-weight: 500;
+}
+
+.log-msg {
+  flex: 1 1 12rem;
+  color: rgba(203, 213, 225, 0.88);
+  word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-pill-btn,
+  .focus-transition-row--clickable {
+    transition: none;
+  }
+}

@@ -1,0 +1,220 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.focus-dashboard-sla-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem;
+  border-radius: 0.7rem;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--glass-border-subtle);
+  min-width: 0;
+}
+
+.metric-label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.focus-card-mode-tag {
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.08rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+}
+
+.focus-card-mode-tag[data-history-mode="live"] {
+  color: var(--color-status-up-light);
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.focus-card-mode-tag[data-history-mode="simulated"] {
+  color: var(--color-status-degraded-light);
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.focus-sla-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.focus-sla-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.5rem;
+  background: rgba(15, 23, 36, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.focus-sla-stat__label {
+  font-family: var(--font-sans);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.78);
+}
+
+.focus-sla-stat__value {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: rgba(241, 245, 249, 0.95);
+}
+
+.focus-fleet-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+
+.focus-fleet-breakdown__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.focus-fleet-breakdown__total {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: rgba(148, 163, 184, 0.76);
+}
+
+.focus-health-bar {
+  display: flex;
+  width: 100%;
+  height: 0.55rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.focus-health-bar__seg {
+  display: block;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.focus-health-bar__seg--down {
+  background: var(--color-status-down);
+}
+
+.focus-health-bar__seg--degraded {
+  background: var(--color-status-degraded);
+}
+
+.focus-health-bar__seg--up {
+  background: var(--color-status-up);
+}
+
+.focus-fleet-counts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.focus-fleet-count--up {
+  color: var(--color-status-up-light);
+}
+
+.focus-fleet-count--degraded {
+  color: var(--color-status-degraded-light);
+}
+
+.focus-fleet-count--down {
+  color: var(--color-status-down-light);
+}
+
+.focus-regional-latency {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--glass-border-subtle);
+}
+
+.focus-regional-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.focus-regional-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.28rem 0.48rem;
+  border-radius: 0.4rem;
+  background: rgba(15, 23, 36, 0.55);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+}
+
+.focus-regional-pill[data-region-status="degraded"] {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.focus-regional-pill[data-region-status="failed"] {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.focus-regional-pill__region {
+  color: rgba(148, 163, 184, 0.85);
+  font-weight: 700;
+}
+
+.focus-regional-pill__rtt {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.focus-regional-fallback {
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  color: rgba(148, 163, 184, 0.65);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-health-bar__seg {
+    transition: none;
+  }
+}

@@ -1,0 +1,67 @@
+<div class="focus-dashboard-metric-card">
+  <div class="metric-label-row">
+    <span class="metric-label">Latency &amp; Uptime Timeline</span>
+    <span
+      class="focus-card-mode-tag"
+      [attr.data-history-mode]="hasLiveHistory ? 'live' : 'simulated'"
+    >
+      {{ hasLiveHistory ? 'Live' : 'Simulated' }}
+    </span>
+  </div>
+
+  <span
+    class="metric-value"
+    [style.color]="dashboardStatus === 'down' ? '#EF4444' : dashboardStatus === 'degraded' ? '#F59E0B' : '#10B981'"
+  >
+    {{ primaryLatencyMs | number }} ms
+  </span>
+
+  <div class="focus-latency-axis-top">
+    <span class="focus-axis-label">Peak {{ axisLabels.maxLabel }}</span>
+    <span class="focus-axis-label">Min {{ axisLabels.minLabel }}</span>
+  </div>
+
+  <div
+    class="metric-chart-sim"
+    [attr.data-history-mode]="hasLiveHistory ? 'live' : 'simulated'"
+    role="img"
+    [attr.aria-label]="hasLiveHistory ? ('Latency chart over ' + timeframeBadgeLabel) : 'Simulated latency chart'"
+  >
+    @for (bar of latencyBars; track $index) {
+      <div
+        class="bar-sim"
+        [attr.data-bar-status]="bar.status"
+        [attr.title]="bar.title"
+        [style.height.%]="bar.heightPercent"
+      ></div>
+    }
+  </div>
+
+  <div class="focus-latency-axis-bottom">
+    <span class="focus-axis-label">{{ axisLabels.startLabel }}</span>
+    <span class="focus-axis-label">{{ axisLabels.endLabel }}</span>
+  </div>
+
+  @if (uptimeBuckets.length > 0) {
+    <div class="focus-uptime-strip-wrap">
+      <div class="focus-uptime-strip-label">
+        <span>{{ timeframeBadgeLabel }} Uptime Buckets</span>
+        <span>{{ uptimeBuckets.length }} windows</span>
+      </div>
+      <div
+        class="focus-uptime-strip"
+        role="list"
+        [attr.aria-label]="timeframeBadgeLabel + ' uptime buckets'"
+      >
+        @for (bucket of uptimeBuckets; track $index) {
+          <div
+            class="focus-uptime-cell"
+            role="listitem"
+            [attr.data-cell-status]="bucket.status"
+            [attr.title]="bucket.title"
+          ></div>
+        }
+      </div>
+    </div>
+  }
+</div>

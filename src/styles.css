@@ -17,6 +17,19 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+:root {
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-sans: 'Outfit', system-ui, sans-serif;
+  --color-status-up: #10B981;
+  --color-status-up-light: #34d399;
+  --color-status-degraded: #F59E0B;
+  --color-status-degraded-light: #fbbf24;
+  --color-status-down: #EF4444;
+  --color-status-down-light: #f87171;
+  --glass-surface-dark: rgba(10, 14, 22, 0.72);
+  --glass-border-subtle: rgba(255, 255, 255, 0.08);
+}
+
 html,
 body {
   height: 100%;

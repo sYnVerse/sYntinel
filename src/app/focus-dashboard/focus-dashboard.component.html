@@ -1,0 +1,191 @@
+<div class="focus-stream-layer">
+  <!-- Interactive NOC War Room Dashboard in Focus Mode -->
+  <div class="focus-stream-layer__cover">
+    <div
+      class="focus-dashboard"
+      role="region"
+      aria-label="Focus mode NOC dashboard"
+    >
+      <div class="focus-dashboard-grid">
+        <div class="focus-dashboard-bg-grid" aria-hidden="true"></div>
+
+        <div class="focus-dashboard-header">
+          <div class="focus-dashboard-brand">
+            @if (effectiveFocusScope === 'service' && selectedOutage) {
+              <img [src]="selectedOutage.thumbnail" class="focus-dashboard-logo" alt="" />
+            }
+            <div class="focus-dashboard-title-group">
+              <span class="focus-dashboard-title">{{ focusDashboardTitle }}</span>
+              <div class="focus-dashboard-meta-row">
+                <span
+                  class="focus-dashboard-subtitle"
+                  [attr.data-platform]="effectiveFocusScope === 'service' && selectedOutage ? selectedOutage.platform : apiMode"
+                >
+                  {{
+                    effectiveFocusScope === 'service' && selectedOutage
+                      ? (selectedOutage.platform === 'simulated' ? 'SIMULATED DATA' : selectedOutage.platform.toUpperCase() + ' API')
+                      : (apiMode === 'simulated' ? 'SIMULATION MODE' : 'LIVE FEED')
+                  }}
+                </span>
+                <span class="focus-meta-sep" aria-hidden="true">·</span>
+                <span
+                  class="focus-history-mode-badge"
+                  [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
+                >
+                  {{ hasFocusLiveHistory ? ('LIVE ' + focusTimeframeBadgeLabel + ' HISTORY') : 'SIMULATED HISTORY' }}
+                </span>
+                @if (focusLastSnapshotLabel) {
+                  <span class="focus-meta-sep" aria-hidden="true">·</span>
+                  <span class="focus-last-snapshot" data-testid="focus-last-snapshot">
+                    Last snapshot: {{ focusLastSnapshotLabel }}
+                  </span>
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="focus-dashboard-header-right">
+            <button
+              type="button"
+              class="focus-badge-copy-btn"
+              [class.focus-badge-copy-btn--copied]="badgeCopied"
+              data-testid="copy-badge-markdown"
+              [attr.aria-label]="badgeCopied ? 'Badge Markdown copied' : 'Copy Badge Markdown'"
+              [title]="focusBadgeMarkdown"
+              (click)="copyBadgeMarkdown()"
+            >
+              <svg
+                class="focus-badge-copy-btn__icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                @if (badgeCopied) {
+                  <polyline points="20 6 9 17 4 12" />
+                } @else {
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                }
+              </svg>
+              <span>{{ badgeCopied ? 'Copied!' : 'Copy Badge Markdown' }}</span>
+            </button>
+            <div
+              class="focus-dashboard-status-tag"
+              [attr.data-status]="focusDashboardStatus"
+            >
+              <span class="status-pulse-dot" aria-hidden="true"></span>
+              {{ focusDashboardStatusLabel }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Controls Row: Timeframe Switcher & Scope Toggle -->
+        <div class="focus-controls-row">
+          <div class="focus-control-group" role="group" aria-label="History timeframe">
+            @for (opt of focusTimeframeOptions; track opt.hours) {
+              <button
+                type="button"
+                class="focus-pill-btn"
+                [class.focus-pill-btn--active]="focusHours === opt.hours"
+                [attr.aria-pressed]="focusHours === opt.hours"
+                [attr.data-timeframe]="opt.label"
+                (click)="setFocusTimeframe(opt.hours)"
+              >
+                {{ opt.label }}
+              </button>
+            }
+          </div>
+
+          <div class="focus-control-group" role="group" aria-label="Telemetry scope">
+            <button
+              type="button"
+              class="focus-pill-btn"
+              [class.focus-pill-btn--active]="effectiveFocusScope === 'service'"
+              [attr.aria-pressed]="effectiveFocusScope === 'service'"
+              [disabled]="!selectedOutage"
+              data-scope="service"
+              (click)="setFocusScope('service')"
+            >
+              Selected Service
+            </button>
+            <button
+              type="button"
+              class="focus-pill-btn"
+              [class.focus-pill-btn--active]="effectiveFocusScope === 'fleet'"
+              [attr.aria-pressed]="effectiveFocusScope === 'fleet'"
+              data-scope="fleet"
+              (click)="setFocusScope('fleet')"
+            >
+              Global Fleet
+            </button>
+          </div>
+        </div>
+
+        <!-- Service Switcher Strip -->
+        @if (focusSortedServices.length > 0) {
+          <div class="focus-service-strip" role="navigation" aria-label="Switch monitored service">
+            @for (svc of focusSortedServices; track svc.markerId) {
+              <button
+                type="button"
+                class="focus-service-pill"
+                [class.focus-service-pill--active]="effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId"
+                [attr.data-status]="svc.status"
+                [attr.data-service-id]="svc.id"
+                [attr.aria-pressed]="effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId"
+                (click)="selectFocusService(svc)"
+              >
+                <span class="focus-service-pill__dot" [attr.data-status]="svc.status" aria-hidden="true"></span>
+                <span class="focus-service-pill__name">{{ svc.title }}</span>
+                <span class="focus-service-pill__latency">{{ svc.latencyMs | number }} ms</span>
+              </button>
+            }
+          </div>
+        }
+
+        <div class="focus-dashboard-main">
+          <app-focus-latency-card
+            [hasLiveHistory]="hasFocusLiveHistory"
+            [dashboardStatus]="focusDashboardStatus"
+            [primaryLatencyMs]="focusPrimaryLatencyMs"
+            [timeframeBadgeLabel]="focusTimeframeBadgeLabel"
+            [axisLabels]="focusLatencyAxisLabels"
+            [latencyBars]="focusLatencyBars"
+            [uptimeBuckets]="focusUptimeBuckets"
+          />
+
+          <app-focus-sla-card
+            [hasLiveHistory]="hasFocusLiveHistory"
+            [uptimePercent]="focusHistory?.uptimePercent ?? null"
+            [totalSamples]="focusHistory?.totalSamples ?? 0"
+            [avgLatencyMs]="focusLatencyTelemetry.avgMs"
+            [peakLatencyMs]="focusLatencyTelemetry.peakMs"
+            [fleetCounts]="focusFleetCounts"
+            [regionalLatency]="focusRegionalLatency"
+          />
+
+          @if (focusIncidentContext; as incident) {
+            <app-focus-incident-banner [incident]="incident" />
+          }
+
+          <app-focus-incident-log
+            [hasLiveHistory]="hasFocusLiveHistory"
+            [effectiveScope]="effectiveFocusScope"
+            [logSeverity]="focusLogSeverity"
+            [allOutages]="allOutages"
+            [transitions]="focusFilteredTransitions"
+            [recentHeartbeats]="focusRecentHeartbeats"
+            [simulatedEntries]="focusSimulatedLogEntries"
+            (severityChange)="setFocusLogSeverity($event)"
+            (transitionClick)="onFocusTransitionClick($event)"
+          />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <app-focus-mode-toggle mode="exit" (toggleClick)="exitFocus.emit()" />
+</div>

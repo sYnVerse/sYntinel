@@ -1,0 +1,75 @@
+<div
+  #layersControl
+  class="layers-control"
+  [class.layers-control--inset-snap]="insetSnap"
+>
+  @if (layersMenuOpen) {
+    <div
+      id="globe-layers-popover"
+      class="layers-popover"
+      role="region"
+      aria-label="Globe overlay layers"
+    >
+      <div class="layers-popover__header">
+        <span class="layers-popover__title">Network Layers</span>
+        <span class="layers-popover__meta">{{ activeLayersCount }}/{{ layerOptions.length }} active</span>
+      </div>
+      <div class="layers-popover__list">
+        @for (opt of layerOptions; track opt.key) {
+          <button
+            type="button"
+            role="switch"
+            class="layer-toggle-row"
+            [class.layer-toggle-row--active]="networkLayers[opt.key]"
+            [attr.aria-checked]="networkLayers[opt.key]"
+            [attr.data-layer]="opt.key"
+            (click)="onToggleLayer(opt.key)"
+          >
+            <span
+              class="layer-toggle-row__swatch"
+              [style.--swatch-color]="opt.accent"
+              aria-hidden="true"
+            ></span>
+            <span class="layer-toggle-row__text">
+              <span class="layer-toggle-row__label">{{ opt.label }}</span>
+              <span class="layer-toggle-row__detail">{{ opt.detail }}</span>
+            </span>
+            <span class="layer-switch-track" aria-hidden="true">
+              <span class="layer-switch-thumb"></span>
+            </span>
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <button
+    type="button"
+    class="layers-toggle-btn"
+    [class.layers-toggle-btn--open]="layersMenuOpen"
+    [class.layers-toggle-btn--active]="activeLayersCount > 0"
+    [attr.aria-expanded]="layersMenuOpen"
+    [attr.aria-controls]="layersMenuOpen ? 'globe-layers-popover' : null"
+    aria-label="Globe layers"
+    (click)="toggleLayersMenu()"
+  >
+    <svg
+      class="layers-toggle-btn__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 12 12 17 22 12" />
+      <polyline points="2 17 12 22 22 17" />
+    </svg>
+    <span class="layers-toggle-btn__label">Layers</span>
+    @if (activeLayersCount > 0) {
+      <span class="layers-toggle-btn__badge" aria-hidden="true">{{ activeLayersCount }}</span>
+    }
+  </button>
+</div>
