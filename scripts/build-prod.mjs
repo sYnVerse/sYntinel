@@ -1,0 +1,69 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const ENV_PROD_PATH = path.resolve('src/environments/environment.production.ts');
+const NG_BIN = path.resolve('node_modules/.bin/ng');
+const withSourceMaps = process.argv.includes('--sourcemaps');
+const dsn = (
+  process.env.SYNTINEL_FRONTEND_SENTRY_DSN ||
+  process.env.SENTRY_DSN_FRONTEND ||
+  ''
+).trim();
+const sentryEnvironment = (
+  process.env.SYNTINEL_FRONTEND_SENTRY_ENVIRONMENT ||
+  process.env.SENTRY_ENVIRONMENT ||
+  ''
+).trim();
+
+const originalContent = readFileSync(ENV_PROD_PATH, 'utf8');
+let patched = false;
+
+function restoreEnvFile() {
+  if (!patched) return;
+  writeFileSync(ENV_PROD_PATH, originalContent, 'utf8');
+  patched = false;
+}
+
+const onSignal = (signal) => {
+  restoreEnvFile();
+  process.exit(signal === 'SIGINT' ? 130 : 143);
+};
+
+process.on('SIGINT', onSignal);
+process.on('SIGTERM', onSignal);
+
+try {
+  if (dsn || sentryEnvironment) {
+    let nextContent = originalContent;
+    if (dsn) {
+      const dsnRe = /(sentryDsn:\s*)(['"])[^'"]*\2/;
+      if (!dsnRe.test(nextContent)) {
+        throw new Error('Could not locate sentryDsn field in environment.production.ts');
+      }
+      nextContent = nextContent.replace(dsnRe, `$1${JSON.stringify(dsn)}`);
+    }
+    if (sentryEnvironment) {
+      const envRe = /(sentryEnvironment:\s*)(['"])[^'"]*\2/;
+      if (!envRe.test(nextContent)) {
+        throw new Error('Could not locate sentryEnvironment field in environment.production.ts');
+      }
+      nextContent = nextContent.replace(envRe, `$1${JSON.stringify(sentryEnvironment)}`);
+    }
+    writeFileSync(ENV_PROD_PATH, nextContent, 'utf8');
+    patched = true;
+  }
+
+  const configuration = withSourceMaps ? 'production,sourcemaps' : 'production';
+  const result = spawnSync(NG_BIN, ['build', '--configuration', configuration], {
+    stdio: 'inherit',
+  });
+
+  if (result.status !== 0) {
+    process.exitCode = result.status ?? 1;
+  }
+} finally {
+  restoreEnvFile();
+  process.off('SIGINT', onSignal);
+  process.off('SIGTERM', onSignal);
+}

@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/cloudflare';
 import type { OutageDto } from './app/outage.models';
 import {
   geolocateFromText,
@@ -36,6 +37,12 @@ import {
   handleMcpServerCardRequest,
 } from './mcp';
 import type { ServiceHistoryResponseDto } from './app/history.models';
+import {
+  RESTRICTIVE_DATA_COLLECTION,
+  scrubBreadcrumb,
+  scrubEvent,
+  scrubSpan,
+} from './sentry-scrub';
 
 export type { OutageDto } from './app/outage.models';
 
@@ -64,6 +71,13 @@ export interface Env {
   ALERT_SERVICE_ALLOWLIST?: string;
   ALERT_COOLDOWN_SECONDS?: string;
   GLOBALPING_API_TOKEN?: string;
+  SENTRY_DSN?: string;
+  SENTRY_ENVIRONMENT?: string;
+  CF_VERSION_METADATA?: {
+    readonly id?: string;
+    readonly tag?: string;
+    readonly timestamp?: string;
+  };
   DB?: D1Database;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
@@ -95,8 +109,20 @@ const MOCK_SERVICES = [
   { id: 'heroku', name: 'Heroku Cloud', service: 'heroku', baseLat: 44.0521, baseLng: -123.0868, link: 'https://status.heroku.com', logo: 'heroku' }
 ];
 
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+export default Sentry.withSentry(
+  (env: Env) => ({
+    dsn: env.SENTRY_DSN,
+    environment: env.SENTRY_ENVIRONMENT,
+    release: env.CF_VERSION_METADATA?.id,
+    enabled: Boolean(env.SENTRY_DSN),
+    tracesSampleRate: env.SENTRY_ENVIRONMENT === 'development' ? 1.0 : 0.1,
+    dataCollection: RESTRICTIVE_DATA_COLLECTION,
+    beforeSend: scrubEvent,
+    beforeBreadcrumb: scrubBreadcrumb,
+    beforeSendSpan: scrubSpan,
+  }),
+  {
+    async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const origin = request.headers.get('Origin') || '*';
 
     const url = new URL(request.url);
@@ -200,6 +226,7 @@ export default {
         const previousStatuses = alertsEnabled
           ? await loadLatestStatusesMap(db).catch((err) => {
               console.error('Failed to load prior statuses for alerting:', err);
+              Sentry.captureException(err);
               return null;
             })
           : null;
@@ -217,6 +244,7 @@ export default {
             );
           } catch (alertErr) {
             console.error('Alert webhook processing failed (cron continues):', alertErr);
+            Sentry.captureException(alertErr);
           }
         }
         try {
@@ -229,6 +257,7 @@ export default {
         }
       } catch (err) {
         console.error('Scheduled history ingestion failed:', err);
+        Sentry.captureException(err);
       }
     })();
 
@@ -237,7 +266,8 @@ export default {
     }
     await ingestionTask;
   },
-};
+  },
+);
 
 function addCorsHeaders(response: Response, origin: string, options?: { mcp?: boolean }): Response {
   const headers = new Headers(response.headers);
