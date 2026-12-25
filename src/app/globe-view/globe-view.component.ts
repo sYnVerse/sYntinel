@@ -210,16 +210,16 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private readonly markerHitTargetHeightFactorFinePointer = 1.12;
   private readonly markerHitTargetRadiusFactorCoarsePointer = 5;
   private readonly markerHitTargetHeightFactorCoarsePointer = 1.5;
-  private readonly streamMarkerVisibleName = 'outageMarkerVisible';
-  private readonly streamMarkerHitName = 'outageMarkerHit';
-  private readonly streamMarkerCustomRingName = 'outageMarkerCustomRing';
+  private readonly outageMarkerVisibleName = 'outageMarkerVisible';
+  private readonly outageMarkerHitName = 'outageMarkerHit';
+  private readonly outageMarkerCustomRingName = 'outageMarkerCustomRing';
   private customRingSharedGeometry: THREE.BufferGeometry | null = null;
   private customRingMaterial: THREE.MeshBasicMaterial | null = null;
   private readonly markerAltitudeMin = 0.003;
   private readonly markerAltitudeMax = 0.5;
   private readonly markerAltitudeFocusClearance = 0.045;
-  private readonly streamMarkerEmissiveIntensity = 1.05;
-  private readonly streamMarkerHoverEmissiveIntensity = 0.68;
+  private readonly outageMarkerEmissiveIntensity = 1.05;
+  private readonly outageMarkerHoverEmissiveIntensity = 0.68;
   private readonly initialGlobeLat = 28;
   private readonly initialGlobeLng = -92;
   private readonly rotateDelayMs = 1250;
@@ -245,7 +245,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private readonly globeBloomStrength = 0.32;
   private readonly globeBloomRadius = 0.55;
   private readonly globeBloomThreshold = 0.34;
-  private readonly globeAtmosphereColor = 'rgba(255, 255, 255, 0.42)';
+  private readonly globeAtmosphereColor = '#ffffff';
   private readonly globeAtmosphereAltitude = 0.04;
   private readonly focusGlobeDayTextureCap = 0.98;
   private readonly focusGlobeLuminanceGain = 1.72;
@@ -283,8 +283,8 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.ngZone.runOutsideAngular(() => this.dayNightTick());
     }
   };
-  private streamCylinderSharedGeometry: THREE.BufferGeometry | null = null;
-  private streamMarkerHitMaterial: THREE.MeshBasicMaterial | null = null;
+  private markerCylinderSharedGeometry: THREE.BufferGeometry | null = null;
+  private markerHitMaterial: THREE.MeshBasicMaterial | null = null;
   private readonly tmpGlobeCenter = new THREE.Vector3();
 
   private scheduleGlobeLayoutSync(): void {
@@ -1034,17 +1034,17 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.bloomConfigured = true;
   }
 
-  private getStreamCylinderGeometry(): THREE.BufferGeometry {
-    if (!this.streamCylinderSharedGeometry) {
+  private getMarkerCylinderGeometry(): THREE.BufferGeometry {
+    if (!this.markerCylinderSharedGeometry) {
       const g = new THREE.CylinderGeometry(1, 1, 1, 12);
       g.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
       g.applyMatrix4(new THREE.Matrix4().makeTranslation(0, 0, -0.5));
-      this.streamCylinderSharedGeometry = g;
+      this.markerCylinderSharedGeometry = g;
     }
-    return this.streamCylinderSharedGeometry;
+    return this.markerCylinderSharedGeometry;
   }
 
-  private streamPolarToPosition(
+  private polarToPosition(
     lat: number,
     lng: number,
     relAltitude: number,
@@ -1062,16 +1062,16 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     );
   }
 
-  private getStreamMarkerHitMaterial(): THREE.MeshBasicMaterial {
-    if (!this.streamMarkerHitMaterial) {
-      this.streamMarkerHitMaterial = new THREE.MeshBasicMaterial({
+  private getMarkerHitMaterial(): THREE.MeshBasicMaterial {
+    if (!this.markerHitMaterial) {
+      this.markerHitMaterial = new THREE.MeshBasicMaterial({
         transparent: true,
         opacity: 0,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
     }
-    return this.streamMarkerHitMaterial;
+    return this.markerHitMaterial;
   }
 
   private configureMarkerHitTargets(): void {
@@ -1112,18 +1112,18 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private createMapMarkerGroup(d: GlobeMapPoint): THREE.Group {
     const group = new THREE.Group();
-    const geom = this.getStreamCylinderGeometry();
-    const hit = new THREE.Mesh(geom, this.getStreamMarkerHitMaterial());
-    hit.name = this.streamMarkerHitName;
+    const geom = this.getMarkerCylinderGeometry();
+    const hit = new THREE.Mesh(geom, this.getMarkerHitMaterial());
+    hit.name = this.outageMarkerHitName;
     const visMat = new THREE.MeshLambertMaterial({ transparent: false });
     this.applyOutageMarkerAppearance(visMat, d);
     const vis = new THREE.Mesh(geom, visMat);
-    vis.name = this.streamMarkerVisibleName;
+    vis.name = this.outageMarkerVisibleName;
     const customRing = new THREE.Mesh(
       this.getCustomRingGeometry(),
       this.getCustomRingMaterial(),
     );
-    customRing.name = this.streamMarkerCustomRingName;
+    customRing.name = this.outageMarkerCustomRingName;
     customRing.visible = this.isCustomServiceMarker(d);
     group.add(hit);
     group.add(vis);
@@ -1144,19 +1144,19 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     d: GlobeOutagePoint,
   ): void {
     const highlighted = this.outageMarkerHighlighted(d);
-    
-    // Status colors
-    const colorDown = 'rgba(239, 68, 68, 1)';      // Vibrant red
-    const colorDegraded = 'rgba(245, 158, 11, 1)';  // Vibrant orange
-    const colorUp = 'rgba(16, 185, 129, 1)';        // Clean green
-    
-    const hoverDown = 'rgba(255, 100, 100, 0.99)';
-    const hoverDegraded = 'rgba(255, 200, 80, 0.99)';
-    const hoverUp = 'rgba(120, 255, 180, 0.99)';
+
+    // Status colors (hex so THREE.Color does not warn about ignored alpha)
+    const colorDown = '#ef4444';      // Vibrant red
+    const colorDegraded = '#f59e0b';  // Vibrant orange
+    const colorUp = '#10b981';        // Clean green
+
+    const hoverDown = '#ff6464';
+    const hoverDegraded = '#ffc850';
+    const hoverUp = '#78ffb4';
 
     let base = colorUp;
     let hi = hoverUp;
-    
+
     if (d.status === 'down') {
       base = colorDown;
       hi = hoverDown;
@@ -1168,8 +1168,8 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     mat.color.set(highlighted ? hi : base);
     mat.emissive.copy(mat.color);
     mat.emissiveIntensity = highlighted
-      ? this.streamMarkerHoverEmissiveIntensity
-      : (d.status === 'down' ? 1.5 : this.streamMarkerEmissiveIntensity);
+      ? this.outageMarkerHoverEmissiveIntensity
+      : (d.status === 'down' ? 1.5 : this.outageMarkerEmissiveIntensity);
   }
 
   private updateMapMarkerGroup(
@@ -1178,10 +1178,10 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     globeRadius: number,
   ): void {
     const vis = group.getObjectByName(
-      this.streamMarkerVisibleName,
+      this.outageMarkerVisibleName,
     ) as THREE.Mesh | undefined;
     const hit = group.getObjectByName(
-      this.streamMarkerHitName,
+      this.outageMarkerHitName,
     ) as THREE.Mesh | undefined;
     if (!vis || !hit) return;
 
@@ -1195,7 +1195,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     );
     const pxPerDeg = (2 * Math.PI * globeRadius) / 360;
 
-    this.streamPolarToPosition(d.latitude, d.longitude, 0, globeRadius, group.position);
+    this.polarToPosition(d.latitude, d.longitude, 0, globeRadius, group.position);
 
     this.tmpGlobeCenter.set(0, 0, 0);
     if (group.parent) {
@@ -1207,7 +1207,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     const rDeg = this.outageMarkerHighlighted(d) ? hoverR : baseR;
     const rs = Math.min(30, rDeg) * pxPerDeg;
     const h = Math.max(alt * globeRadius, 0.1);
-    
+
     vis.scale.set(rs, rs, h);
     hit.scale.set(
       rs * this.markerHitTargetRadiusFactor,
@@ -1215,7 +1215,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       h * this.markerHitTargetHeightFactor,
     );
     const customRing = group.getObjectByName(
-      this.streamMarkerCustomRingName,
+      this.outageMarkerCustomRingName,
     ) as THREE.Mesh | undefined;
     if (customRing) {
       customRing.visible = this.isCustomServiceMarker(d);
@@ -1307,7 +1307,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
         {
           lat: target.latitude,
           lng: target.longitude,
-          altitude: this.focusStreamCameraAltitude(),
+          altitude: this.focusOutageCameraAltitude(),
         },
         this.selectedFocusTransitionMs,
       );
@@ -1329,12 +1329,12 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     return this.markerRadiusMin + (this.markerRadiusMax - this.markerRadiusMin) * t;
   }
 
-  private focusStreamCameraAltitude(): number {
+  private focusOutageCameraAltitude(): number {
     return Math.max(this.minCameraAltitude + 0.06, this.selectedFocusAltitude);
   }
 
   private maxPointAltitudeForFocusZoom(): number {
-    const focusAlt = this.focusStreamCameraAltitude();
+    const focusAlt = this.focusOutageCameraAltitude();
     return Math.max(
       this.markerAltitudeMin + 1e-4,
       focusAlt - this.markerAltitudeFocusClearance,

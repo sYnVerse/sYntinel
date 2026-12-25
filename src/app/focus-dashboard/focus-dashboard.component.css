@@ -3,7 +3,6 @@
   inset: 0;
   z-index: 5;
   background: #000;
-  /* Decorative / ambient only — no interaction with the embedded player */
   pointer-events: none;
   overflow: hidden;
 }
@@ -23,7 +22,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 4.5rem 1.5rem 2rem;
+  padding: 5rem 1.5rem 2rem;
   background: radial-gradient(ellipse at 50% 35%, rgba(12, 18, 30, 0.78), #05060a 82%);
   overflow-y: auto;
   overflow-x: hidden;
@@ -48,10 +47,11 @@
   margin-block: auto;
 }
 
-@media (min-width: 1024px) {
+/* Match floating mini-globe rail (1rem offset + clamp(140px, 14vw, 220px) + 1.5rem gutter) */
+@media (min-width: 1281px) {
   .focus-dashboard {
-    padding-left: clamp(1.5rem, 16vw, 15rem);
-    padding-right: clamp(1.5rem, 4vw, 3.5rem);
+    padding-left: calc(1rem + clamp(140px, 14vw, 220px) + 1.5rem);
+    padding-right: 1.5rem;
   }
 }
 
@@ -398,7 +398,7 @@
 
 @media (max-width: 768px) {
   .focus-dashboard {
-    padding: 9.5rem 0.75rem 1.5rem;
+    padding: 5rem 0.75rem 1.5rem;
     align-items: flex-start;
   }
 

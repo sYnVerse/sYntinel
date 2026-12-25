@@ -45,13 +45,26 @@ describe('network-layers', () => {
     localStorage.clear();
   });
 
-  it('defaults all layers to false', () => {
+  it('defaults all layers to true', () => {
+    expect(GLOBE_NETWORK_LAYERS_STORAGE_KEY).toBe('syntinel.globeLayers.v2');
     expect(DEFAULT_GLOBE_NETWORK_LAYERS).toEqual({
-      blastRadiusArcs: false,
-      cloudRegionsIxps: false,
-      submarineCables: false,
+      blastRadiusArcs: true,
+      cloudRegionsIxps: true,
+      submarineCables: true,
     });
-    expect(countActiveNetworkLayers(DEFAULT_GLOBE_NETWORK_LAYERS)).toBe(0);
+    expect(countActiveNetworkLayers(DEFAULT_GLOBE_NETWORK_LAYERS)).toBe(3);
+    expect(loadGlobeNetworkLayers()).toEqual(DEFAULT_GLOBE_NETWORK_LAYERS);
+  });
+
+  it('ignores legacy v1 storage entries so returning visitors pick up new defaults', () => {
+    localStorage.setItem(
+      'syntinel.globeLayers.v1',
+      JSON.stringify({
+        blastRadiusArcs: false,
+        cloudRegionsIxps: false,
+        submarineCables: false,
+      }),
+    );
     expect(loadGlobeNetworkLayers()).toEqual(DEFAULT_GLOBE_NETWORK_LAYERS);
   });
 
@@ -79,12 +92,12 @@ describe('network-layers', () => {
 
     localStorage.setItem(
       GLOBE_NETWORK_LAYERS_STORAGE_KEY,
-      JSON.stringify({ submarineCables: true, blastRadiusArcs: 'yes', extra: 123 }),
+      JSON.stringify({ submarineCables: false, blastRadiusArcs: 'yes', extra: 123 }),
     );
     expect(loadGlobeNetworkLayers()).toEqual({
-      blastRadiusArcs: false,
-      cloudRegionsIxps: false,
-      submarineCables: true,
+      blastRadiusArcs: true,
+      cloudRegionsIxps: true,
+      submarineCables: false,
     });
   });
 

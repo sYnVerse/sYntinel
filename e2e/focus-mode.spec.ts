@@ -297,4 +297,80 @@ test.describe('Focus Mode dashboard and transitions', () => {
 
     expect(consoleErrors).toEqual([]);
   });
+
+  test('prevents mini-globe and Exit Focus button from overlapping dashboard across viewports', async ({
+    page,
+  }) => {
+    const viewports = [
+      { width: 390, height: 844, expectMiniGlobeVisible: false },
+      { width: 768, height: 1024, expectMiniGlobeVisible: false },
+      { width: 1011, height: 768, expectMiniGlobeVisible: false },
+      { width: 1024, height: 768, expectMiniGlobeVisible: false },
+      { width: 1280, height: 720, expectMiniGlobeVisible: false },
+      { width: 1440, height: 900, expectMiniGlobeVisible: true },
+      { width: 1920, height: 1080, expectMiniGlobeVisible: true },
+    ];
+
+    await setupAppRoutes(page, { outages: NORMAL_OUTAGES });
+    await page.goto('/?focus=1');
+    const grid = page.locator('.focus-dashboard-grid');
+    const exitBtn = page.getByRole('button', { name: 'Exit Focus mode' });
+    await expect(grid).toBeVisible();
+
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(100);
+
+      const layout = await page.evaluate(() => {
+        const rectsOverlap = (a: DOMRect, b: DOMRect): boolean =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+        const gridEl = document.querySelector('.focus-dashboard-grid') as HTMLElement | null;
+        const exitEl = document.querySelector('.focus-mode-launch--exit') as HTMLElement | null;
+        const globeEl = document.querySelector('app-globe-view.globe-view--focus') as HTMLElement | null;
+
+        const gridRect = gridEl?.getBoundingClientRect() ?? null;
+        const exitRect = exitEl?.getBoundingClientRect() ?? null;
+        const globeDisplay = globeEl ? getComputedStyle(globeEl).display : 'none';
+        const globeVisible = !!globeEl && globeDisplay !== 'none';
+        const globeRect = globeVisible ? globeEl!.getBoundingClientRect() : null;
+
+        return {
+          globeVisible,
+          globeOverlapsGrid: !!(globeRect && gridRect && rectsOverlap(globeRect, gridRect)),
+          exitOverlapsGrid: !!(exitRect && gridRect && rectsOverlap(exitRect, gridRect)),
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+
+      expect(layout.globeVisible, `mini-globe visibility at ${vp.width}x${vp.height}`).toBe(
+        vp.expectMiniGlobeVisible,
+      );
+      expect(layout.globeOverlapsGrid, `mini-globe overlap at ${vp.width}x${vp.height}`).toBe(false);
+      expect(layout.exitOverlapsGrid, `exit button overlap at ${vp.width}x${vp.height}`).toBe(false);
+      expect(layout.overflowX, `horizontal overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1);
+    }
+    await expect(exitBtn).toBeVisible();
+  });
+
+  test('emits zero THREE.js console warnings on / and /?focus=1', async ({ page }) => {
+    const threeWarnings: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning' && msg.text().includes('THREE.')) {
+        threeWarnings.push(msg.text());
+      }
+    });
+
+    await setupAppRoutes(page, { outages: NORMAL_OUTAGES });
+    await page.goto('/');
+    await expect(page.locator('.app-mode-badge')).toBeVisible();
+    await expect(page.locator('.layers-toggle-btn__badge')).toHaveText('3');
+    await page.waitForTimeout(1500);
+
+    await page.goto('/?focus=1');
+    await expect(page.locator('.focus-dashboard')).toBeVisible();
+    await page.waitForTimeout(1500);
+
+    expect(threeWarnings).toEqual([]);
+  });
 });
