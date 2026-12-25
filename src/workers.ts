@@ -15,6 +15,12 @@ import {
   type D1Database,
 } from './history';
 import {
+  hasConfiguredWebhook,
+  loadLatestStatusesMap,
+  processAlertTransitions,
+  resolveAlertConfig,
+} from './alerting';
+import {
   buildBadgeResponse,
   normalizeBadgeStyle,
   queryBadgeData,
@@ -44,6 +50,11 @@ export interface Env {
   PINGDOM_API_TOKEN?: string;
   STATUSGATOR_API_KEY?: string;
   STATUSGATOR_API_TOKEN?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  SLACK_WEBHOOK_URL?: string;
+  NTFY_TOPIC_URL?: string;
+  ALERT_SERVICE_ALLOWLIST?: string;
+  ALERT_COOLDOWN_SECONDS?: string;
   GLOBALPING_API_TOKEN?: string;
   DB?: D1Database;
   ASSETS?: {
@@ -155,7 +166,30 @@ export default {
           typeof controller?.scheduledTime === 'number' && Number.isFinite(controller.scheduledTime)
             ? controller.scheduledTime
             : Date.now();
+        const alertConfig = resolveAlertConfig(env);
+        const alertsEnabled = hasConfiguredWebhook(alertConfig);
+        const previousStatuses = alertsEnabled
+          ? await loadLatestStatusesMap(db).catch((err) => {
+              console.error('Failed to load prior statuses for alerting:', err);
+              return null;
+            })
+          : null;
+
         await recordOutageSnapshots(db, result.outages, result.provider, nowMs);
+        if (alertsEnabled && previousStatuses) {
+          try {
+            await processAlertTransitions(
+              db,
+              previousStatuses,
+              result.outages,
+              result.provider,
+              alertConfig,
+              nowMs,
+            );
+          } catch (alertErr) {
+            console.error('Alert webhook processing failed (cron continues):', alertErr);
+          }
+        }
         try {
           await runScheduledGlobalpingBatch(db, {
             apiToken: env.GLOBALPING_API_TOKEN,

@@ -3,5 +3,13 @@
 
 # PINGDOM_API_KEY=your_pingdom_bearer_token
 # STATUSGATOR_API_KEY=your_statusgator_bearer_token
+# Optional state-change alerting webhooks (set as Wrangler secrets in production):
+# DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+# SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
+# NTFY_TOPIC_URL=https://ntfy.sh/your-topic-name
+# Optional comma-separated service allowlist (service IDs or titles):
+# ALERT_SERVICE_ALLOWLIST=statuspage-cloudflare,statuspage-github
+# Optional anti-flapping cooldown in seconds (default 600):
+# ALERT_COOLDOWN_SECONDS=600
 # Optional Globalping API token for higher multi-region probe rate limits:
 # GLOBALPING_API_TOKEN=your_globalping_token
