@@ -235,6 +235,31 @@ export class AppComponent implements OnInit, OnDestroy {
     return 'ALL OPERATIONAL';
   }
 
+  get focusIncidentContext(): {
+    status: ServiceStatus;
+    isActive: boolean;
+    label: string;
+    description: string;
+    link: string | null;
+  } | null {
+    if (this.effectiveFocusScope !== 'service' || !this.selectedOutage) {
+      return null;
+    }
+    const { status } = this.selectedOutage;
+    const description = (this.selectedOutage.description ?? '').trim();
+    const isActive = status === 'down' || status === 'degraded';
+    if (!isActive && description.length === 0) {
+      return null;
+    }
+    return {
+      status,
+      isActive,
+      label: isActive ? 'Active Incident' : 'Current Status',
+      description: description || 'No incident summary provided by upstream feed.',
+      link: toSafeHttpsUrl(this.selectedOutage.link),
+    };
+  }
+
   get hasFocusLiveHistory(): boolean {
     return (
       this.focusMode &&
@@ -961,4 +986,17 @@ function parseFocusQueryParam(raw: string | null): boolean {
     return true;
   }
   return false;
+}
+
+function toSafeHttpsUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
 }
