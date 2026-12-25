@@ -5,6 +5,8 @@
 - **Live URL:** https://syntinel.christran.io/
 - **Repository:** https://github.com/sYnVerse/sYntinel
 - **Author:** Chris Tran (https://christran.io)
+- **MCP Endpoint (Streamable HTTP, read-only):** https://syntinel.christran.io/mcp
+- **MCP Server Card (SEP-1649):** https://syntinel.christran.io/.well-known/mcp/server-card.json
 
 ## What sYntinel Monitors
 sYntinel visualizes live cloud, SaaS, and internet-scale connectivity anomalies on an interactive 3D Earth globe with real-time day/night terminator rendering, submarine cable overlays, cloud region/IXP topology, and 24-hour uptime/latency history.
