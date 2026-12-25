@@ -325,11 +325,11 @@ describe('AppComponent', () => {
     expect(el.querySelector('app-layers-control')).not.toBeNull();
 
     component.toggleNetworkLayer('submarineCables');
-    expect(component.networkLayers.submarineCables).toBe(true);
+    expect(component.networkLayers.submarineCables).toBe(false);
     expect(JSON.parse(localStorage.getItem(GLOBE_NETWORK_LAYERS_STORAGE_KEY) || '{}')).toEqual({
-      blastRadiusArcs: false,
-      cloudRegionsIxps: false,
-      submarineCables: true,
+      blastRadiusArcs: true,
+      cloudRegionsIxps: true,
+      submarineCables: false,
     });
 
     component.focusMode = true;

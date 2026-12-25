@@ -55,16 +55,23 @@ app-root {
 }
 
 .globe-defer-placeholder--focus {
-  top: 0.65rem;
-  left: 0.65rem;
+  display: none;
+  top: 1rem;
+  left: 1rem;
   right: auto;
   bottom: auto;
-  width: min(36vmin, 320px);
-  height: min(36vmin, 320px);
-  max-width: calc(100vw - 1.3rem);
-  max-height: min(38vh, 320px);
+  width: clamp(140px, 14vw, 220px);
+  height: clamp(140px, 14vw, 220px);
+  max-width: clamp(140px, 14vw, 220px);
+  max-height: clamp(140px, 14vw, 220px);
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.35);
+}
+
+@media (min-width: 1281px) {
+  .globe-defer-placeholder--focus {
+    display: flex;
+  }
 }
 
 .globe-defer-placeholder__inner {

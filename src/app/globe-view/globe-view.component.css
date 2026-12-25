@@ -12,13 +12,14 @@
 }
 
 :host.globe-view--focus {
+  display: none;
   position: fixed;
-  top: 0.65rem;
-  left: 0.65rem;
-  width: min(36vmin, 320px) !important;
-  height: min(36vmin, 320px);
-  max-width: calc(100vw - 1.3rem);
-  max-height: min(38vh, 320px);
+  top: 1rem;
+  left: 1rem;
+  width: clamp(140px, 14vw, 220px) !important;
+  height: clamp(140px, 14vw, 220px);
+  max-width: clamp(140px, 14vw, 220px);
+  max-height: clamp(140px, 14vw, 220px);
   z-index: 60;
   transition:
     top 0.45s cubic-bezier(0.22, 1, 0.36, 1),
@@ -27,13 +28,20 @@
     height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: auto;
   /*
-   * Soft halo so the mini-globe separates from the stream without overpowering the frame.
+   * Soft halo so the mini-globe separates from the dashboard without overpowering the frame.
    */
   filter:
     drop-shadow(0 0 10px rgba(150, 210, 255, 0.55))
     drop-shadow(0 0 24px rgba(100, 180, 255, 0.38))
     drop-shadow(0 0 44px rgba(90, 150, 255, 0.22))
     drop-shadow(0 10px 22px rgba(0, 0, 0, 0.38));
+}
+
+/* Only show the floating mini-globe when a dedicated left rail fits alongside the dashboard. */
+@media (min-width: 1281px) {
+  :host.globe-view--focus {
+    display: block;
+  }
 }
 
 /* Circular viewport: hides square canvas corners even if bloom/composer leaves some opaque edge */

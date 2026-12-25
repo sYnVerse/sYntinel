@@ -6,12 +6,12 @@ export interface GlobeNetworkLayers {
   submarineCables: boolean;
 }
 
-export const GLOBE_NETWORK_LAYERS_STORAGE_KEY = 'syntinel.globeLayers.v1';
+export const GLOBE_NETWORK_LAYERS_STORAGE_KEY = 'syntinel.globeLayers.v2';
 
 export const DEFAULT_GLOBE_NETWORK_LAYERS: Readonly<GlobeNetworkLayers> = Object.freeze({
-  blastRadiusArcs: false,
-  cloudRegionsIxps: false,
-  submarineCables: false,
+  blastRadiusArcs: true,
+  cloudRegionsIxps: true,
+  submarineCables: true,
 });
 
 export function createDefaultGlobeNetworkLayers(): GlobeNetworkLayers {
@@ -46,9 +46,18 @@ export function loadGlobeNetworkLayers(): GlobeNetworkLayers {
     }
     const record = parsed as Record<string, unknown>;
     return {
-      blastRadiusArcs: record['blastRadiusArcs'] === true,
-      cloudRegionsIxps: record['cloudRegionsIxps'] === true,
-      submarineCables: record['submarineCables'] === true,
+      blastRadiusArcs:
+        typeof record['blastRadiusArcs'] === 'boolean'
+          ? record['blastRadiusArcs']
+          : defaults.blastRadiusArcs,
+      cloudRegionsIxps:
+        typeof record['cloudRegionsIxps'] === 'boolean'
+          ? record['cloudRegionsIxps']
+          : defaults.cloudRegionsIxps,
+      submarineCables:
+        typeof record['submarineCables'] === 'boolean'
+          ? record['submarineCables']
+          : defaults.submarineCables,
     };
   } catch {
     return defaults;
