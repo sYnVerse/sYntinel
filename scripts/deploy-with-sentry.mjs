@@ -3,8 +3,9 @@ import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const isWin = process.platform === 'win32';
 const FRONTEND_DIR = path.resolve('dist/syntinel-angular/browser');
-const SENTRY_BIN = path.resolve('node_modules/.bin/sentry');
+const SENTRY_BIN = path.resolve('node_modules/.bin', isWin ? 'sentry.cmd' : 'sentry');
 const hasSentryToken = Boolean(process.env.SENTRY_AUTH_TOKEN?.trim());
 const release = process.env.SENTRY_RELEASE?.trim() || '';
 const frontendProject =
@@ -19,6 +20,7 @@ const serverProject =
 function run(cmd, args, extraEnv = {}) {
   const result = spawnSync(cmd, args, {
     stdio: 'inherit',
+    shell: isWin,
     env: { ...process.env, ...extraEnv },
   });
   if (result.status !== 0) {

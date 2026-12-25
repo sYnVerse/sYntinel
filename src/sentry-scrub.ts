@@ -5,6 +5,7 @@ const URL_KEY_RE = /^(url|uri|href|http\.url|url\.full|http\.target|request\.url
 const SENSITIVE_SPAN_ATTR_RE =
   /^(http\.request\.header\.|http\.response\.header\.|http\.request\.body|http\.response\.body|url\.query|url\.fragment|webhook\.|db\.query\.parameter|user\.)/i;
 
+const URL_IN_TEXT_RE = /https?:\/\/[^\s"'<>]+/gi;
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 const DISCORD_WEBHOOK_RE = /https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/[^\s"'<>]+/gi;
@@ -49,6 +50,10 @@ function stripUrlQuery(rawUrl: string): string {
   }
 }
 
+function scrubTextWithUrls(value: string): string {
+  return redactString(value).replace(URL_IN_TEXT_RE, stripUrlQuery);
+}
+
 function scrubValue(value: unknown, depth = 0): unknown {
   if (depth > 6 || value == null) return value;
   if (typeof value === 'string') return redactString(value);
@@ -76,7 +81,7 @@ export function scrubBreadcrumb<T extends { message?: string; data?: Record<stri
 ): T {
   const next: T = { ...breadcrumb };
   if (typeof next.message === 'string') {
-    next.message = stripUrlQuery(next.message);
+    next.message = scrubTextWithUrls(next.message);
   }
   if (next.data && typeof next.data === 'object') {
     next.data = scrubValue(next.data) as Record<string, unknown>;
@@ -84,16 +89,19 @@ export function scrubBreadcrumb<T extends { message?: string; data?: Record<stri
   return next;
 }
 
+interface ScrubbableRequest {
+  url?: string;
+  headers?: unknown;
+  cookies?: unknown;
+  data?: unknown;
+  query_string?: unknown;
+  env?: unknown;
+}
+
 interface ScrubbableEvent {
   message?: string;
   user?: unknown;
-  request?: {
-    url?: string;
-    headers?: unknown;
-    cookies?: unknown;
-    data?: unknown;
-    query_string?: unknown;
-  };
+  request?: ScrubbableRequest;
   extra?: Record<string, unknown>;
   contexts?: Record<string, unknown>;
   tags?: Record<string, unknown>;
@@ -103,26 +111,27 @@ interface ScrubbableEvent {
   };
 }
 
-export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
-  const next: T = { ...event };
+function scrubRequest(request: ScrubbableRequest): ScrubbableRequest {
+  const req: ScrubbableRequest = { ...request };
+  if (typeof req.url === 'string') {
+    req.url = stripUrlQuery(req.url);
+  }
+  delete req.headers;
+  delete req.cookies;
+  delete req.data;
+  delete req.query_string;
+  delete req.env;
+  return req;
+}
 
-  if (typeof next.message === 'string') {
-    next.message = redactString(next.message);
-  }
-  if ('user' in next) {
-    delete next.user;
-  }
-  if (next.request) {
-    const req = { ...next.request };
-    if (typeof req.url === 'string') {
-      req.url = stripUrlQuery(req.url);
-    }
-    delete req.headers;
-    delete req.cookies;
-    delete req.data;
-    delete req.query_string;
-    next.request = req;
-  }
+function scrubExceptionValues<T extends { value?: string }>(values: T[]): T[] {
+  return values.map((ex) => ({
+    ...ex,
+    value: typeof ex.value === 'string' ? redactString(ex.value) : ex.value,
+  }));
+}
+
+function scrubEventRecords<T extends ScrubbableEvent>(next: T): void {
   if (next.extra) {
     next.extra = scrubValue(next.extra) as Record<string, unknown>;
   }
@@ -132,16 +141,25 @@ export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
   if (next.tags) {
     next.tags = scrubValue(next.tags) as Record<string, unknown>;
   }
+}
+
+export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
+  const next: T = { ...event };
+  if (typeof next.message === 'string') {
+    next.message = redactString(next.message);
+  }
+  delete next.user;
+  if (next.request) {
+    next.request = scrubRequest(next.request);
+  }
+  scrubEventRecords(next);
   if (next.breadcrumbs) {
     next.breadcrumbs = next.breadcrumbs.map((b) => scrubBreadcrumb(b));
   }
   if (next.exception?.values) {
     next.exception = {
       ...next.exception,
-      values: next.exception.values.map((ex) => ({
-        ...ex,
-        value: typeof ex.value === 'string' ? redactString(ex.value) : ex.value,
-      })),
+      values: scrubExceptionValues(next.exception.values),
     };
   }
   return next;
@@ -155,7 +173,7 @@ interface ScrubbableSpan {
 export function scrubSpan<T extends ScrubbableSpan>(span: T): T {
   const next: T = { ...span };
   if (typeof next.name === 'string') {
-    next.name = stripUrlQuery(next.name);
+    next.name = scrubTextWithUrls(next.name);
   }
   if (next.attributes && typeof next.attributes === 'object') {
     const attrs: Record<string, unknown> = {};

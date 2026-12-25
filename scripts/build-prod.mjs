@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+const isWin = process.platform === 'win32';
 const ENV_PROD_PATH = path.resolve('src/environments/environment.production.ts');
-const NG_BIN = path.resolve('node_modules/.bin/ng');
+const NG_BIN = path.resolve('node_modules/.bin', isWin ? 'ng.cmd' : 'ng');
 const withSourceMaps = process.argv.includes('--sourcemaps');
 const dsn = (
   process.env.SYNTINEL_FRONTEND_SENTRY_DSN ||
@@ -57,6 +58,7 @@ try {
   const configuration = withSourceMaps ? 'production,sourcemaps' : 'production';
   const result = spawnSync(NG_BIN, ['build', '--configuration', configuration], {
     stdio: 'inherit',
+    shell: isWin,
   });
 
   if (result.status !== 0) {
