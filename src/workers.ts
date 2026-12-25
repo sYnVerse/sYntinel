@@ -5,6 +5,7 @@ import {
 } from './geolocation';
 import { getLogoForName, getThumbnailUrl, statusToColor } from './providers/icons';
 import { fetchPublicFeeds } from './providers/public-feeds';
+import { queryRegionalProbeMetrics, runScheduledGlobalpingBatch } from './providers/globalping';
 import {
   clampHistoryHours,
   createSimulatedHistoryResponse,
@@ -36,6 +37,7 @@ export interface Env {
   PINGDOM_API_TOKEN?: string;
   STATUSGATOR_API_KEY?: string;
   STATUSGATOR_API_TOKEN?: string;
+  GLOBALPING_API_TOKEN?: string;
   DB?: D1Database;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
@@ -106,6 +108,11 @@ export default {
       return addCorsHeaders(response, origin);
     }
 
+    if (url.pathname === '/api/regional-latency' && request.method === 'GET') {
+      const response = await handleGetRegionalLatency(env, url);
+      return addCorsHeaders(response, origin);
+    }
+
     // Serve static assets
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
@@ -137,6 +144,14 @@ export default {
             ? controller.scheduledTime
             : Date.now();
         await recordOutageSnapshots(db, result.outages, result.provider, nowMs);
+        try {
+          await runScheduledGlobalpingBatch(db, {
+            apiToken: env.GLOBALPING_API_TOKEN,
+            scheduledTimeMs: nowMs,
+          });
+        } catch (gpErr) {
+          console.warn('Scheduled Globalping batch failed (cron continues):', gpErr);
+        }
       } catch (err) {
         console.error('Scheduled history ingestion failed:', err);
       }
@@ -327,6 +342,26 @@ async function fetchLiveOutagesForIngestion(
   }
 }
 
+async function handleGetRegionalLatency(env: Env, url: URL): Promise<Response> {
+  const serviceId = url.searchParams.get('service')?.trim() || null;
+  if (!env.DB) {
+    return new Response(JSON.stringify({ mode: 'unavailable', metrics: [] }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+  }
+  try {
+    const metrics = await queryRegionalProbeMetrics(env.DB, serviceId);
+    return new Response(JSON.stringify({ mode: metrics.length > 0 ? 'live' : 'empty', metrics }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+  } catch (err) {
+    console.warn('Failed to query regional probe metrics:', err);
+    return new Response(JSON.stringify({ mode: 'unavailable', metrics: [] }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+  }
+}
+
 async function handleGetHistory(env: Env, url: URL): Promise<Response> {
   const simulateParam = url.searchParams.get('simulate') || 'none';
   const serviceId = url.searchParams.get('service')?.trim() || null;
@@ -342,6 +377,14 @@ async function handleGetHistory(env: Env, url: URL): Promise<Response> {
 
   try {
     const history = await queryServiceHistory(env.DB, { serviceId, hours });
+    try {
+      const regionalLatency = await queryRegionalProbeMetrics(env.DB, serviceId);
+      if (regionalLatency.length > 0) {
+        history.regionalLatency = regionalLatency;
+      }
+    } catch (err) {
+      console.warn('Regional latency lookup unavailable, falling back to feed TTFB:', err);
+    }
     return buildHistoryJsonResponse(history);
   } catch (err) {
     console.error('Failed to query service history from D1, falling back to simulated mode:', err);

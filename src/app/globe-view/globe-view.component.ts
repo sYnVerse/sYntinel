@@ -155,6 +155,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   @Input() currentSimulation = 'none';
   @Input() initialOutageQuery: string | null = null;
   @Input() networkLayers: GlobeNetworkLayers = DEFAULT_GLOBE_NETWORK_LAYERS;
+  @Input() visibleMarkerIds: ReadonlySet<string> | null = null;
 
   globeLoading = true;
 
@@ -271,7 +272,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     this.applyOrbitPolicies();
     this.syncSelectedMapFocus();
-    if (changes['selectedOutage']) {
+    if (changes['selectedOutage'] || changes['visibleMarkerIds']) {
       queueMicrotask(() => this.refreshMapMarkersOnGlobe());
     }
     if (changes['sidebarOpen'] || changes['focusMode']) {
@@ -341,6 +342,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       document.addEventListener('visibilitychange', this.visibilityChangeHandler);
     }
 
+    void this.fetchAndApplyOutages(true);
+    this.startOutagesRefreshTimer();
+
     void this.preloadGlobeAssets().then((preload) => {
       if (!this.alive) {
         preload?.disposeTextures();
@@ -360,8 +364,12 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.borderPaths = preload.borderPaths;
       this.instantiateGlobe(el, preload);
       this.syncSelectedMapFocus();
-      void this.fetchAndApplyOutages(true);
-      this.startOutagesRefreshTimer();
+      if (this.globe && this.outagePoints.length > 0) {
+        this.refreshMapMarkersOnGlobe();
+        if (this.networkLayers.blastRadiusArcs && !this.focusMode) {
+          this.applyBlastRadiusArcsLayer(this.globe);
+        }
+      }
     });
   }
 
@@ -463,7 +471,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private startOutagesRefreshTimer(): void {
     this.stopOutagesRefreshTimer();
     this.outagesRefreshIntervalId = setInterval(() => {
-      if (!this.alive || !this.globe) return;
+      if (!this.alive) return;
       void this.refreshOutagesFromApi();
     }, this.outagesRefreshIntervalMs);
   }
@@ -1082,7 +1090,11 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private refreshMapMarkersOnGlobe(): void {
     if (!this.alive || !this.globe) return;
-    this.globe.customLayerData(this.outagePoints);
+    const data =
+      this.visibleMarkerIds === null
+        ? this.outagePoints
+        : this.outagePoints.filter((p) => this.visibleMarkerIds!.has(p.markerId));
+    this.globe.customLayerData(data);
   }
 
   private applyOrbitPolicies(): void {
