@@ -342,6 +342,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       document.addEventListener('visibilitychange', this.visibilityChangeHandler);
     }
 
+    void this.fetchAndApplyOutages(true);
+    this.startOutagesRefreshTimer();
+
     void this.preloadGlobeAssets().then((preload) => {
       if (!this.alive) {
         preload?.disposeTextures();
@@ -361,8 +364,12 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.borderPaths = preload.borderPaths;
       this.instantiateGlobe(el, preload);
       this.syncSelectedMapFocus();
-      void this.fetchAndApplyOutages(true);
-      this.startOutagesRefreshTimer();
+      if (this.globe && this.outagePoints.length > 0) {
+        this.refreshMapMarkersOnGlobe();
+        if (this.networkLayers.blastRadiusArcs && !this.focusMode) {
+          this.applyBlastRadiusArcsLayer(this.globe);
+        }
+      }
     });
   }
 
@@ -464,7 +471,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private startOutagesRefreshTimer(): void {
     this.stopOutagesRefreshTimer();
     this.outagesRefreshIntervalId = setInterval(() => {
-      if (!this.alive || !this.globe) return;
+      if (!this.alive) return;
       void this.refreshOutagesFromApi();
     }, this.outagesRefreshIntervalMs);
   }
