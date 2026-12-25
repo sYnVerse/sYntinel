@@ -922,4 +922,120 @@ describe('AppComponent', () => {
       `[![sYntinel global status](${origin}/api/badge/global.svg)](${origin}/?focus=1)`,
     );
   });
+
+  it('renders Active Incident banner above log feed with description and safe https link when degraded or down', () => {
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.focusScope = 'service';
+    component.selectedOutage = makeOutage({
+      id: 'statuspage-cloudflare',
+      title: 'Cloudflare',
+      status: 'degraded',
+      description: 'WARP geolocation routing degraded in western Europe.',
+      link: 'https://www.cloudflarestatus.com/incidents/abc123',
+    });
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const banner = el.querySelector('[data-testid="focus-incident-banner"]') as HTMLElement;
+    const logsCard = el.querySelector('.focus-dashboard-logs-card') as HTMLElement;
+    expect(banner).not.toBeNull();
+    expect(banner.getAttribute('data-status')).toBe('degraded');
+    expect(banner.querySelector('.focus-incident-banner__label')?.textContent?.trim()).toBe(
+      'Active Incident',
+    );
+    expect(banner.querySelector('.focus-incident-banner__desc')?.textContent?.trim()).toBe(
+      'WARP geolocation routing degraded in western Europe.',
+    );
+
+    // Appears directly above the Incident Log Feed in DOM order
+    expect(banner.compareDocumentPosition(logsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const link = banner.querySelector('.focus-incident-banner__link') as HTMLAnchorElement;
+    expect(link).not.toBeNull();
+    expect(link.getAttribute('href')).toBe('https://www.cloudflarestatus.com/incidents/abc123');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.textContent?.trim()).toBe('View official incident ↗');
+
+    // Down service with unsafe/non-https links still shows banner + description but omits link
+    for (const badLink of ['http://insecure.example.com', 'javascript:alert(1)', 'not a url', '']) {
+      component.selectedOutage = makeOutage({
+        id: 'statuspage-aws',
+        title: 'AWS',
+        status: 'down',
+        description: 'Regional outage impacting API requests.',
+        link: badLink,
+      });
+      fixture.detectChanges();
+
+      const downBanner = el.querySelector('[data-testid="focus-incident-banner"]') as HTMLElement;
+      expect(downBanner).not.toBeNull();
+      expect(downBanner.getAttribute('data-status')).toBe('down');
+      expect(downBanner.querySelector('.focus-incident-banner__desc')?.textContent?.trim()).toBe(
+        'Regional outage impacting API requests.',
+      );
+      expect(downBanner.querySelector('.focus-incident-banner__link')).toBeNull();
+    }
+
+    // Degraded/down with empty description still renders fallback text
+    component.selectedOutage = makeOutage({
+      id: 'statuspage-gcp',
+      title: 'GCP',
+      status: 'down',
+      description: '   ',
+      link: 'https://status.cloud.google.com/',
+    });
+    fixture.detectChanges();
+    expect(
+      el.querySelector('.focus-incident-banner__desc')?.textContent?.trim(),
+    ).toBe('No incident summary provided by upstream feed.');
+    expect(el.querySelector('.focus-incident-banner__link')).not.toBeNull();
+
+    // Global Fleet scope hides the selected-service incident banner
+    component.focusScope = 'fleet';
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="focus-incident-banner"]')).toBeNull();
+  });
+
+  it('hides incident banner when operational with empty description and shows Current Status when operational with text', () => {
+    fixture.detectChanges();
+    component.focusMode = true;
+    component.focusScope = 'service';
+    component.selectedOutage = makeOutage({
+      id: 'statuspage-github',
+      title: 'GitHub',
+      status: 'up',
+      description: '   ',
+      link: 'https://www.githubstatus.com/',
+    });
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="focus-incident-banner"]')).toBeNull();
+
+    component.selectedOutage = makeOutage({
+      id: 'statuspage-github',
+      title: 'GitHub',
+      status: 'up',
+      description: 'All Systems Operational.',
+      link: 'https://www.githubstatus.com/',
+    });
+    fixture.detectChanges();
+
+    const banner = el.querySelector('[data-testid="focus-incident-banner"]') as HTMLElement;
+    expect(banner).not.toBeNull();
+    expect(banner.getAttribute('data-status')).toBe('up');
+    expect(banner.querySelector('.focus-incident-banner__label')?.textContent?.trim()).toBe(
+      'Current Status',
+    );
+    expect(banner.querySelector('.focus-incident-banner__desc')?.textContent?.trim()).toBe(
+      'All Systems Operational.',
+    );
+    expect(
+      (banner.querySelector('.focus-incident-banner__link') as HTMLAnchorElement)?.getAttribute(
+        'href',
+      ),
+    ).toBe('https://www.githubstatus.com/');
+  });
 });

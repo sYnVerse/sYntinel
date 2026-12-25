@@ -3,3 +3,5 @@
 
 # PINGDOM_API_KEY=your_pingdom_bearer_token
 # STATUSGATOR_API_KEY=your_statusgator_bearer_token
+# Optional Globalping API token for higher multi-region probe rate limits:
+# GLOBALPING_API_TOKEN=your_globalping_token
