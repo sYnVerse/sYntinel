@@ -32,6 +32,11 @@ import {
 } from './history.service';
 import type { GlobeOutagePoint } from './outage.models';
 import {
+  applyShareableUrlState,
+  parseShareableUrlState,
+  type ShareableStatusFilter,
+} from './url-state';
+import {
   filterOutages,
   hasActiveOutageFilters,
   loadMyStackIds,
@@ -721,7 +726,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   selectedOutage: GlobeOutagePoint | null = null;
   allOutages: GlobeOutagePoint[] = [];
-
+  activeStatusFilter: ShareableStatusFilter | null = null;
   searchQuery = '';
   statusFilters = new Set<OutageStatusFilter>();
   categoryFilters = new Set<OutageCategory>();
@@ -730,7 +735,10 @@ export class AppComponent implements OnInit, OnDestroy {
   visibleGlobeMarkerIds: ReadonlySet<string> | null = null;
 
   get filteredOutages(): GlobeOutagePoint[] {
-    return filterOutages(this.allOutages, {
+    const base = this.activeStatusFilter
+      ? this.allOutages.filter((o) => o.status === this.activeStatusFilter)
+      : this.allOutages;
+    return filterOutages(base, {
       search: this.searchQuery,
       statuses: this.statusFilters,
       categories: this.categoryFilters,
@@ -741,6 +749,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private recomputeVisibleGlobeMarkerIds(): void {
     if (
+      !this.activeStatusFilter &&
       !hasActiveOutageFilters({
         search: this.searchQuery,
         statuses: this.statusFilters,
@@ -752,6 +761,12 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     this.visibleGlobeMarkerIds = new Set(this.filteredOutages.map((o) => o.markerId));
+  }
+
+  onStatusFilterChange(status: ShareableStatusFilter | null): void {
+    this.activeStatusFilter = status;
+    this.recomputeVisibleGlobeMarkerIds();
+    this.syncUrlQueryParams();
   }
 
   onSearchQueryChange(query: string): void {
@@ -791,11 +806,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   onClearOutageFilters(): void {
+    this.activeStatusFilter = null;
     this.searchQuery = '';
     this.statusFilters = new Set();
     this.categoryFilters = new Set();
     this.myStackOnly = false;
     this.recomputeVisibleGlobeMarkerIds();
+    this.syncUrlQueryParams();
   }
   
   private sidebarExplicitOpen = false;
@@ -958,10 +975,11 @@ export class AppComponent implements OnInit, OnDestroy {
       this.portableUiActive = this.portableUiMql.matches;
       this.portableUiMql.addEventListener('change', this.onPortableUiChange);
     }
-    const u = new URL(window.location.href);
-    const rawOutage = u.searchParams.get('outage');
-    this.initialOutageQuery = rawOutage?.trim() ? rawOutage.trim() : null;
-    this.focusMode = parseFocusQueryParam(u.searchParams.get('focus'));
+    const parsed = parseShareableUrlState(window.location.search);
+    this.initialOutageQuery = parsed.serviceId;
+    this.activeStatusFilter = parsed.statusFilter;
+    this.focusMode = parsed.focusMode;
+    this.recomputeVisibleGlobeMarkerIds();
     if (this.focusMode) {
       this.layersMenuOpen = false;
       this.panelCloseAnimationStarted = false;
@@ -1036,30 +1054,14 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private syncUrlQueryParams(): void {
     if (typeof window === 'undefined') return;
-    const u = new URL(window.location.href);
-    if (this.selectedOutage?.markerId) {
-      u.searchParams.set('outage', this.selectedOutage.markerId);
-    } else {
-      u.searchParams.delete('outage');
-    }
-    if (this.focusMode) {
-      u.searchParams.set('focus', '1');
-    } else {
-      u.searchParams.delete('focus');
-    }
-    window.history.replaceState(window.history.state, '', u.toString());
+    const nextUrl = applyShareableUrlState(window.location.href, {
+      serviceId: this.selectedOutage?.markerId ?? null,
+      statusFilter: this.activeStatusFilter,
+      focusMode: this.focusMode,
+    });
+    window.history.replaceState(window.history.state, '', nextUrl);
   }
 }
-
-function parseFocusQueryParam(raw: string | null): boolean {
-  if (raw === null) return false;
-  const v = raw.trim().toLowerCase();
-  if (v === '' || v === '1' || v === 'true' || v === 'yes' || v === 'on') {
-    return true;
-  }
-  return false;
-}
-
 function toSafeHttpsUrl(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();

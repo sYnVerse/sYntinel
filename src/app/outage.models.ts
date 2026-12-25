@@ -1,3 +1,9 @@
+export interface IncidentTimelineUpdateDto {
+  status?: string;
+  body: string;
+  timestamp?: number;
+}
+
 /** Matches sYntinel API OutageDto JSON (camelCase). */
 export interface OutageDto {
   id: string;
@@ -12,6 +18,10 @@ export interface OutageDto {
   platform: string;
   status: 'down' | 'degraded' | 'up';
   service: string;
+  region?: string;
+  affectedComponents?: string[];
+  incidentUpdates?: IncidentTimelineUpdateDto[];
+  startedAt?: number;
   category?: string;
   httpStatus?: number | null;
   timestamp: number;

@@ -698,6 +698,8 @@
     [dataLoaded]="dataLoaded"
     [apiMode]="apiMode"
     [apiProvider]="apiProvider"
+    [activeStatusFilter]="activeStatusFilter"
+    (statusFilterChange)="onStatusFilterChange($event)"
     [searchQuery]="searchQuery"
     [statusFilters]="statusFilters"
     [categoryFilters]="categoryFilters"

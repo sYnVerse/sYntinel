@@ -122,15 +122,73 @@
 
         <div class="outage-desc-heading">
           <div class="section-title">Incident Details</div>
-          <a
-            class="external external--outage-open"
-            [href]="outage.link"
-            target="_blank"
-            rel="noopener noreferrer"
-            >Open Official Status Page</a
-          >
+          <div class="outage-desc-actions">
+            <button
+              type="button"
+              class="share-link-btn"
+              [class.share-link-btn--copied]="shareLinkCopied"
+              data-testid="copy-share-link"
+              (click)="copyShareLink()"
+            >
+              {{ shareLinkCopied ? 'Link Copied!' : 'Copy Share Link' }}
+            </button>
+            <a
+              class="external external--outage-open"
+              [href]="outage.link"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Open Official Status Page</a
+            >
+          </div>
         </div>
         <p class="desc">{{ outage.description }}</p>
+
+        <div class="incident-drawer-details" data-testid="incident-drawer-details">
+          <div class="incident-meta-grid">
+            <div class="incident-meta-item">
+              <span class="incident-meta-label">Region / Location</span>
+              <span class="incident-meta-value" data-testid="incident-region">{{ incidentRegionLabel }}</span>
+            </div>
+            <div class="incident-meta-item">
+              <span class="incident-meta-label">Started (UTC)</span>
+              <span class="incident-meta-value" data-testid="incident-started">{{ incidentStartedAtLabel }}</span>
+            </div>
+            <div class="incident-meta-item">
+              <span class="incident-meta-label">Elapsed Duration</span>
+              <span class="incident-meta-value" data-testid="incident-elapsed">{{ incidentElapsedLabel }}</span>
+            </div>
+          </div>
+
+          @if (incidentAffectedComponents.length > 0) {
+            <div class="incident-components" data-testid="incident-affected-components">
+              <span class="incident-meta-label">Affected Components</span>
+              <div class="incident-component-chips">
+                @for (comp of incidentAffectedComponents; track comp) {
+                  <span class="incident-component-chip">{{ comp }}</span>
+                }
+              </div>
+            </div>
+          }
+
+          @if (incidentTimelineUpdates.length > 0) {
+            <div class="incident-timeline" data-testid="incident-timeline-updates">
+              <span class="incident-meta-label">Incident Timeline</span>
+              <ul class="incident-timeline-list">
+                @for (upd of incidentTimelineUpdates; track $index) {
+                  <li class="incident-timeline-item">
+                    @if (upd.status) {
+                      <span class="incident-timeline-status">{{ upd.status.toUpperCase() }}</span>
+                    }
+                    @if (upd.timestamp) {
+                      <span class="incident-timeline-time">{{ formatTransitionTime(upd.timestamp) }} UTC</span>
+                    }
+                    <p class="incident-timeline-body">{{ upd.body }}</p>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        </div>
 
         @if (hasLiveHistory) {
           <div class="history-transitions-section" aria-label="Recent state transitions">
@@ -201,6 +259,20 @@
           } @else if (allOutages.length === 0) {
             <p class="stream-browse-empty">All systems operational. No active incidents detected.</p>
           } @else {
+            <div class="drawer-status-filter-bar" role="group" aria-label="Filter status (URL-synced)" data-testid="url-status-filter-bar">
+              @for (opt of drawerStatusFilterOptions; track opt.label) {
+                <button
+                  type="button"
+                  class="drawer-status-filter-btn"
+                  [class.drawer-status-filter-btn--active]="activeStatusFilter === opt.value"
+                  [attr.aria-pressed]="activeStatusFilter === opt.value"
+                  [attr.data-drawer-status]="opt.value ?? 'all'"
+                  (click)="selectStatusFilter(opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              }
+            </div>
             <div class="sidebar-filter-toolbar" aria-label="Filter monitored services">
               <div class="sidebar-search-row">
                 <input
