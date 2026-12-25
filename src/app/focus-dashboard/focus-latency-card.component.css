@@ -1,0 +1,171 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.focus-dashboard-metric-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem;
+  border-radius: 0.7rem;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--glass-border-subtle);
+  min-width: 0;
+}
+
+.metric-label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.metric-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.focus-card-mode-tag {
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.08rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+}
+
+.focus-card-mode-tag[data-history-mode="live"] {
+  color: var(--color-status-up-light);
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.focus-card-mode-tag[data-history-mode="simulated"] {
+  color: var(--color-status-degraded-light);
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.metric-value {
+  font-family: var(--font-mono);
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--color-status-up);
+}
+
+.focus-latency-axis-top,
+.focus-latency-axis-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.focus-axis-label {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  color: rgba(148, 163, 184, 0.72);
+}
+
+.metric-chart-sim {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 4.5rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--glass-border-subtle);
+}
+
+.bar-sim {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, var(--color-status-up), #059669);
+  opacity: 0.88;
+}
+
+.bar-sim[data-bar-status="degraded"] {
+  background: linear-gradient(180deg, var(--color-status-degraded), #D97706);
+}
+
+.bar-sim[data-bar-status="down"] {
+  background: linear-gradient(180deg, var(--color-status-down), #DC2626);
+}
+
+/* 30-bucket D1 uptime strip */
+.focus-uptime-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+}
+
+.focus-uptime-strip-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  color: rgba(148, 163, 184, 0.78);
+}
+
+.focus-uptime-strip {
+  display: grid;
+  grid-template-columns: repeat(30, 1fr);
+  gap: 3px;
+}
+
+.focus-uptime-cell {
+  height: 12px;
+  border-radius: 2px;
+  transition: background-color 0.2s ease;
+}
+
+.focus-uptime-cell[data-cell-status="up"] {
+  background: rgba(16, 185, 129, 0.32);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.focus-uptime-cell[data-cell-status="degraded"] {
+  background: rgba(245, 158, 11, 0.38);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+}
+
+.focus-uptime-cell[data-cell-status="down"] {
+  background: rgba(239, 68, 68, 0.46);
+  border: 1px solid rgba(239, 68, 68, 0.65);
+}
+
+.focus-uptime-cell[data-cell-status="unknown"] {
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+@media (max-width: 768px) {
+  .focus-uptime-strip {
+    gap: 2px;
+  }
+
+  .focus-uptime-cell {
+    height: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-uptime-cell {
+    transition: none;
+  }
+}

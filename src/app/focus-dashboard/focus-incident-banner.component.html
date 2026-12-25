@@ -1,0 +1,23 @@
+<div
+  class="focus-incident-banner"
+  [attr.data-status]="incident.status"
+  role="region"
+  [attr.aria-label]="incident.label"
+  data-testid="focus-incident-banner"
+>
+  <div class="focus-incident-banner__main">
+    <div class="focus-incident-banner__header">
+      <span class="focus-incident-banner__dot" aria-hidden="true"></span>
+      <span class="focus-incident-banner__label">{{ incident.label }}</span>
+    </div>
+    <p class="focus-incident-banner__desc">{{ incident.description }}</p>
+  </div>
+  @if (incident.link) {
+    <a
+      class="focus-incident-banner__link"
+      [href]="incident.link"
+      target="_blank"
+      rel="noopener noreferrer"
+    >View official incident <span aria-hidden="true">↗</span></a>
+  }
+</div>

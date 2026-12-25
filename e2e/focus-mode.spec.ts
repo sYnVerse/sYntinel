@@ -61,10 +61,17 @@ test.describe('Focus Mode dashboard and transitions', () => {
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await setupAppRoutes(page, { outages: NORMAL_OUTAGES });
+    const outagesResponse = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/outages' && res.status() === 200,
+      { timeout: 20_000 },
+    );
     await page.goto('/?focus=1');
 
     await expect(page.locator('app-root')).toHaveClass(/app-root--focus-mode/);
-    await expect(page.locator('.focus-dashboard-title')).toHaveText('GitHub');
+    await outagesResponse;
+    await expect(page.locator('.focus-dashboard-title')).toHaveText('GitHub', {
+      timeout: 20_000,
+    });
 
     await page.getByRole('button', { name: 'Exit Focus mode' }).click();
     await expect(page.locator('.focus-mode-transition-overlay')).toBeHidden({ timeout: 10_000 });
@@ -124,10 +131,25 @@ test.describe('Focus Mode dashboard and transitions', () => {
       },
     });
 
+    const targetHistoryResponse = page.waitForResponse(
+      (res) => {
+        const url = new URL(res.url());
+        return (
+          url.pathname === '/api/history' &&
+          url.searchParams.get('service') === 'statuspage-aws' &&
+          url.searchParams.get('hours') === '24' &&
+          res.status() === 200
+        );
+      },
+      { timeout: 20_000 },
+    );
     await page.goto('/?outage=statuspage-aws&focus=1');
     const dashboard = page.locator('.focus-dashboard');
     await expect(dashboard).toBeVisible();
-    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY');
+    await targetHistoryResponse;
+    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY', {
+      timeout: 20_000,
+    });
     await expect(dashboard.locator('.bar-sim')).toHaveCount(3);
     await expect(dashboard.locator('.log-msg').first()).toContainText(
       'Live Focus Mode incident transition.',
@@ -211,13 +233,34 @@ test.describe('Focus Mode dashboard and transitions', () => {
       },
     });
 
+    const initialHistoryResponse = page.waitForResponse(
+      (res) => {
+        const url = new URL(res.url());
+        return (
+          url.pathname === '/api/history' &&
+          url.searchParams.get('service') === 'statuspage-aws-us-east' &&
+          url.searchParams.get('hours') === '24' &&
+          res.status() === 200
+        );
+      },
+      { timeout: 20_000 },
+    );
     await page.goto('/?outage=statuspage-aws-us-east&focus=1');
     const dashboard = page.getByRole('region', { name: 'Focus mode NOC dashboard' });
     await expect(dashboard).toBeVisible();
+    await initialHistoryResponse;
     await expect
-      .poll(() => seenHistoryRequests.length, { timeout: 10_000 })
-      .toBeGreaterThan(0);
-    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY');
+      .poll(
+        () =>
+          seenHistoryRequests.some(
+            (r) => r.service === 'statuspage-aws-us-east' && r.hours === 24,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY', {
+      timeout: 20_000,
+    });
     await expect(dashboard.locator('[data-testid="focus-sla-uptime"]')).toHaveText('98.3%');
     await expect(dashboard.locator('[data-testid="focus-sla-samples"]')).toHaveText('120');
     await expect(dashboard.locator('[data-testid="focus-sla-peak"]')).toHaveText('4,200 ms');

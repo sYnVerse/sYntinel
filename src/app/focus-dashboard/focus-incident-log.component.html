@@ -1,0 +1,103 @@
+<div class="focus-dashboard-logs-card">
+  <div class="metric-label-row focus-logs-header">
+    <div class="focus-logs-title-wrap">
+      <span class="metric-label">Incident Log Feed</span>
+      <span
+        class="focus-card-mode-tag"
+        [attr.data-history-mode]="hasLiveHistory ? 'live' : 'simulated'"
+      >
+        {{ hasLiveHistory ? 'Live' : 'Simulated' }}
+      </span>
+    </div>
+    <div class="focus-control-group focus-control-group--compact" role="group" aria-label="Filter log severity">
+      @for (opt of severityOptions; track opt.value) {
+        <button
+          type="button"
+          class="focus-pill-btn focus-pill-btn--sm"
+          [class.focus-pill-btn--active]="logSeverity === opt.value"
+          [attr.aria-pressed]="logSeverity === opt.value"
+          [attr.data-severity-filter]="opt.value"
+          (click)="severityChange.emit(opt.value)"
+        >
+          {{ opt.label }}
+        </button>
+      }
+    </div>
+  </div>
+
+  <div class="log-lines">
+    @if (hasLiveHistory) {
+      @if (transitions.length > 0) {
+        @for (t of transitions; track t.id ?? $index) {
+          @if (effectiveScope === 'fleet' && hasMatchingOutage(t.serviceId)) {
+            <button
+              type="button"
+              class="focus-transition-row focus-transition-row--clickable"
+              (click)="transitionClick.emit(t)"
+            >
+              <span class="log-time">[UTC {{ formatTransitionUtc(t.transitionedAt) }}]</span>
+              <span class="focus-transition-service">{{ t.serviceName }}</span>
+              <span class="focus-transition-flow">
+                <span class="focus-status-pill" [attr.data-status]="t.previousStatus ?? 'unknown'">
+                  {{ t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT' }}
+                </span>
+                <span class="focus-transition-arrow" aria-hidden="true">→</span>
+                <span class="focus-status-pill" [attr.data-status]="t.nextStatus">
+                  {{ t.nextStatus.toUpperCase() }}
+                </span>
+              </span>
+              <span class="focus-transition-latency">{{ t.latencyMs | number }} ms</span>
+              <span class="log-msg">{{ t.summary }}</span>
+            </button>
+          } @else {
+            <div class="focus-transition-row">
+              <span class="log-time">[UTC {{ formatTransitionUtc(t.transitionedAt) }}]</span>
+              @if (effectiveScope === 'fleet') {
+                <span class="focus-transition-service">{{ t.serviceName }}</span>
+              }
+              <span class="focus-transition-flow">
+                <span class="focus-status-pill" [attr.data-status]="t.previousStatus ?? 'unknown'">
+                  {{ t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT' }}
+                </span>
+                <span class="focus-transition-arrow" aria-hidden="true">→</span>
+                <span class="focus-status-pill" [attr.data-status]="t.nextStatus">
+                  {{ t.nextStatus.toUpperCase() }}
+                </span>
+              </span>
+              <span class="focus-transition-latency">{{ t.latencyMs | number }} ms</span>
+              <span class="log-msg">{{ t.summary }}</span>
+            </div>
+          }
+        }
+      } @else {
+        <div class="focus-no-incidents-badge" role="status">
+          @if (logSeverity === 'all') {
+            No outages recorded in this window
+          } @else {
+            No matching {{ logSeverity }} transitions in this window
+          }
+        </div>
+        @for (hb of recentHeartbeats; track $index) {
+          <div class="log-line focus-heartbeat-line">
+            <span class="log-time">[UTC {{ hb.time }}]</span>
+            <span class="focus-meta-sep" aria-hidden="true">·</span>
+            <span class="focus-heartbeat-latency">{{ hb.latencyMs | number }} ms</span>
+            <span class="focus-meta-sep" aria-hidden="true">·</span>
+            <span class="focus-status-pill" [attr.data-status]="hb.status">
+              {{ hb.status.toUpperCase() }}
+            </span>
+          </div>
+        }
+      }
+    } @else {
+      @for (entry of simulatedEntries; track $index) {
+        <div class="log-line">
+          <span class="log-time">[UTC {{ entry.time }}]</span>
+          <span class="log-msg" [style.color]="entry.color">
+            {{ entry.message }}
+          </span>
+        </div>
+      }
+    }
+  </div>
+</div>

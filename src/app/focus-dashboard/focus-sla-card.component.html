@@ -1,0 +1,96 @@
+<div class="focus-dashboard-sla-card">
+  <div class="metric-label-row">
+    <span class="metric-label">SLA &amp; Fleet Telemetry</span>
+    <span
+      class="focus-card-mode-tag"
+      [attr.data-history-mode]="hasLiveHistory ? 'live' : 'simulated'"
+    >
+      {{ hasLiveHistory ? 'D1 Live' : 'No D1 Samples' }}
+    </span>
+  </div>
+
+  <div class="focus-sla-stats-grid">
+    <div class="focus-sla-stat">
+      <span class="focus-sla-stat__label">Uptime</span>
+      <span class="focus-sla-stat__value" data-testid="focus-sla-uptime">
+        {{
+          hasLiveHistory && uptimePercent !== null
+            ? (uptimePercent | number:'1.1-1') + '%'
+            : '—'
+        }}
+      </span>
+    </div>
+    <div class="focus-sla-stat">
+      <span class="focus-sla-stat__label">Samples</span>
+      <span class="focus-sla-stat__value" data-testid="focus-sla-samples">
+        {{ hasLiveHistory ? (totalSamples | number) : '0' }}
+      </span>
+    </div>
+    <div class="focus-sla-stat">
+      <span class="focus-sla-stat__label">Avg Latency</span>
+      <span class="focus-sla-stat__value" data-testid="focus-sla-avg">
+        {{ avgLatencyMs !== null ? (avgLatencyMs | number) + ' ms' : '—' }}
+      </span>
+    </div>
+    <div class="focus-sla-stat">
+      <span class="focus-sla-stat__label">Peak Latency</span>
+      <span class="focus-sla-stat__value" data-testid="focus-sla-peak">
+        {{ peakLatencyMs !== null ? (peakLatencyMs | number) + ' ms' : '—' }}
+      </span>
+    </div>
+  </div>
+
+  <div class="focus-fleet-breakdown">
+    <div class="focus-fleet-breakdown__header">
+      <span class="focus-sla-stat__label">Fleet Health Breakdown</span>
+      <span class="focus-fleet-breakdown__total">{{ fleetCounts.total }} monitored</span>
+    </div>
+    <div
+      class="focus-health-bar"
+      role="img"
+      [attr.aria-label]="'Fleet health: ' + fleetCounts.up + ' up, ' + fleetCounts.degraded + ' degraded, ' + fleetCounts.down + ' down'"
+    >
+      @if (fleetCounts.downPercent > 0) {
+        <span
+          class="focus-health-bar__seg focus-health-bar__seg--down"
+          [style.width.%]="fleetCounts.downPercent"
+        ></span>
+      }
+      @if (fleetCounts.degradedPercent > 0) {
+        <span
+          class="focus-health-bar__seg focus-health-bar__seg--degraded"
+          [style.width.%]="fleetCounts.degradedPercent"
+        ></span>
+      }
+      @if (fleetCounts.upPercent > 0) {
+        <span
+          class="focus-health-bar__seg focus-health-bar__seg--up"
+          [style.width.%]="fleetCounts.upPercent"
+        ></span>
+      }
+    </div>
+    <div class="focus-fleet-counts" data-testid="focus-fleet-counts">
+      <span class="focus-fleet-count focus-fleet-count--up">Up {{ fleetCounts.up }}</span>
+      <span class="focus-fleet-count focus-fleet-count--degraded">Degraded {{ fleetCounts.degraded }}</span>
+      <span class="focus-fleet-count focus-fleet-count--down">Down {{ fleetCounts.down }}</span>
+    </div>
+  </div>
+
+  @if (regionalLatency.length > 0) {
+    <div class="focus-regional-latency" data-testid="focus-regional-latency">
+      <span class="focus-sla-stat__label">Regional Latency (Globalping)</span>
+      <div class="focus-regional-grid">
+        @for (m of regionalLatency; track m.serviceId + ':' + m.region) {
+          <div class="focus-regional-pill" [attr.data-region-status]="m.status">
+            <span class="focus-regional-pill__region">{{ m.region }}</span>
+            <span class="focus-regional-pill__rtt">{{ m.rttMs !== null ? (m.rttMs | number) + ' ms' : 'N/A' }}</span>
+          </div>
+        }
+      </div>
+    </div>
+  } @else {
+    <div class="focus-regional-fallback" data-testid="focus-regional-fallback">
+      Regional probes unavailable — displaying feed TTFB
+    </div>
+  }
+</div>
