@@ -60,6 +60,10 @@
   :host.globe-view--focus {
     transition: none;
   }
+
+  .globe-loading {
+    transition: none;
+  }
 }
 
 .globe-shell {
@@ -82,6 +86,13 @@
   align-items: center;
   justify-content: center;
   background: #000;
+  opacity: 1;
+  transition: opacity 250ms ease-out;
+}
+
+.globe-loading--hiding {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .globe-loading-inner {

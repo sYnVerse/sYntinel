@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { GlobeViewComponent } from './globe-view.component';
+import { GlobeViewComponent, isSoftwareWebGlRenderer } from './globe-view.component';
 import type { GlobeOutagePoint, OutageDto } from '../outage.models';
 import { CLOUD_REGIONS_AND_IXPS, SUBMARINE_CABLES } from './network-layers';
 
@@ -39,6 +39,23 @@ type GlobeViewInternals = {
   applyOutageMarkerAppearance(mat: THREE.MeshLambertMaterial, d: OutageDto & { markerId: string; kind: 'outage' }): void;
   hoveredMarkerId: string | null;
   syncNetworkLayers(): void;
+  handleCustomLayerHover(point: object | null | undefined): void;
+  applyRendererPerformance(globe: unknown): void;
+  configureBloom(globe: unknown): void;
+  applyBloomForFocus(): void;
+  startIntroOrRevealImmediately(globe: unknown): void;
+  scheduleRevealGlobeAndStartIntro(globe: unknown): void;
+  hideLoadingOverlay(): void;
+  stepGlobeIntroAnimation(now?: number): void;
+  softwareWebGl: boolean;
+  bloomConfigured: boolean;
+  globeBloomPass: { enabled: boolean } | null;
+  introAnimationActive: boolean;
+  introElapsedMs: number;
+  introLastFrameTime: number | null;
+  introScene: THREE.Scene | null;
+  loadingFadeTimer: ReturnType<typeof setTimeout> | null;
+  initialLayersMounted: boolean;
 };
 
 function createGlobeMock() {
@@ -443,5 +460,344 @@ describe('GlobeViewComponent', () => {
     expect(polygonsData).not.toHaveBeenCalled();
     expect(pointsData).not.toHaveBeenCalled();
     expect(arcsData).not.toHaveBeenCalled();
+  });
+
+  it('classifies software vs hardware WebGL renderer strings accurately', () => {
+    expect(isSoftwareWebGlRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)')).toBe(true);
+    expect(isSoftwareWebGlRenderer('Google SwiftShader')).toBe(true);
+    expect(isSoftwareWebGlRenderer('Microsoft Basic Render Driver')).toBe(true);
+    expect(isSoftwareWebGlRenderer('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11, D3D11)')).toBe(true);
+    expect(isSoftwareWebGlRenderer('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(true);
+    expect(isSoftwareWebGlRenderer('Mesa Software Rasterizer')).toBe(true);
+    expect(isSoftwareWebGlRenderer('SOFTWARE')).toBe(true);
+
+    expect(isSoftwareWebGlRenderer(null)).toBe(false);
+    expect(isSoftwareWebGlRenderer('')).toBe(false);
+    expect(isSoftwareWebGlRenderer('ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe(false);
+    expect(isSoftwareWebGlRenderer('Apple M3')).toBe(false);
+    expect(isSoftwareWebGlRenderer('Intel(R) Iris(R) Xe Graphics')).toBe(false);
+  });
+
+  it('enables software-WebGL low-power mode: caps pixelRatio to 1, skips Bloom, and skips 3D intro', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    const setPixelRatio = vi.fn();
+    const addPass = vi.fn();
+    const scene = new THREE.Scene();
+    scene.scale.setScalar(1e-6);
+    scene.rotation.set(0, Math.PI, 0);
+
+    const origDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+    try {
+      const glMock = {
+        getExtension: vi.fn((name: string) =>
+          name === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null,
+        ),
+        getParameter: vi.fn((param: number) =>
+          param === 0x9246 ? 'ANGLE (Google, SwiftShader Device)' : null,
+        ),
+      };
+      const globeMock = {
+        renderer: () => ({
+          getContext: () => glMock,
+          setPixelRatio,
+          getSize: () => new THREE.Vector2(800, 600),
+        }),
+        postProcessingComposer: () => ({ addPass }),
+        scene: () => scene,
+      };
+
+      internals.applyRendererPerformance(globeMock);
+      expect(internals.softwareWebGl).toBe(true);
+      expect(setPixelRatio).toHaveBeenCalledWith(1);
+
+      internals.configureBloom(globeMock);
+      expect(addPass).not.toHaveBeenCalled();
+      expect(internals.bloomConfigured).toBe(false);
+
+      // Even if a pass already existed, applyBloomForFocus keeps it disabled
+      internals.globeBloomPass = { enabled: true };
+      component.focusMode = false;
+      internals.applyBloomForFocus();
+      expect(internals.globeBloomPass.enabled).toBe(false);
+
+      internals.startIntroOrRevealImmediately(globeMock);
+      expect(internals.introAnimationActive).toBe(false);
+      expect(internals.introScene).toBeNull();
+      expect(scene.scale.x).toBe(1);
+      expect(scene.rotation.x).toBe(0);
+      expect(scene.rotation.y).toBe(0);
+      expect(scene.rotation.z).toBe(0);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+    }
+  });
+
+  it('falls back to hardware mode when WEBGL_debug_renderer_info is unavailable or throws', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    const setPixelRatio = vi.fn();
+    const origDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+    try {
+      const missingExtGlobe = {
+        renderer: () => ({
+          getContext: () => ({ getExtension: () => null, getParameter: () => null }),
+          setPixelRatio,
+        }),
+      };
+      internals.applyRendererPerformance(missingExtGlobe);
+      expect(internals.softwareWebGl).toBe(false);
+      expect(setPixelRatio).toHaveBeenCalledWith(1.5);
+
+      setPixelRatio.mockClear();
+      const throwingGlobe = {
+        renderer: () => ({
+          getContext: () => {
+            throw new Error('context lost');
+          },
+          setPixelRatio,
+        }),
+      };
+      internals.applyRendererPerformance(throwingGlobe);
+      expect(internals.softwareWebGl).toBe(false);
+      expect(setPixelRatio).toHaveBeenCalledWith(1.5);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+    }
+  });
+
+  it('clamps large frame deltas in stepGlobeIntroAnimation so stalls do not snap to scale = 1', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    const scene = new THREE.Scene();
+    scene.scale.setScalar(1e-6);
+    scene.rotation.set(0, Math.PI * 2, 0);
+
+    internals.introScene = scene;
+    internals.introAnimationActive = true;
+    internals.introElapsedMs = 0;
+    internals.introLastFrameTime = 1000;
+
+    // Simulate a 2000ms GC/OS stall
+    internals.stepGlobeIntroAnimation(3000);
+    expect(internals.introElapsedMs).toBe(50);
+    expect(internals.introAnimationActive).toBe(true);
+    expect(scene.scale.x).toBeLessThan(0.5);
+    expect(scene.scale.x).toBeGreaterThan(0);
+
+    // Negative delta (clock skew) must not regress elapsed time
+    internals.stepGlobeIntroAnimation(2900);
+    expect(internals.introElapsedMs).toBe(50);
+
+    // Advance smoothly to completion using normal 50ms steps
+    let t = 2900;
+    for (let i = 0; i < 23; i += 1) {
+      t += 50;
+      internals.stepGlobeIntroAnimation(t);
+    }
+    expect(internals.introAnimationActive).toBe(false);
+    expect(internals.introScene).toBeNull();
+    expect(scene.scale.x).toBe(1);
+    expect(scene.rotation.x).toBe(0);
+    expect(scene.rotation.y).toBe(0);
+    expect(scene.rotation.z).toBe(0);
+  });
+
+  it('skips 3D intro and hides loading overlay immediately when prefers-reduced-motion is active', () => {
+    const origMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('prefers-reduced-motion: reduce'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof matchMedia;
+
+    try {
+      const internals = component as unknown as GlobeViewInternals;
+      const scene = new THREE.Scene();
+      scene.scale.setScalar(1e-6);
+      internals.softwareWebGl = false;
+
+      internals.startIntroOrRevealImmediately({ scene: () => scene });
+      expect(internals.introAnimationActive).toBe(false);
+      expect(scene.scale.x).toBe(1);
+      expect(scene.rotation.y).toBe(0);
+
+      component.globeLoading = true;
+      component.globeLoadingHiding = false;
+      internals.hideLoadingOverlay();
+      expect(component.globeLoadingHiding).toBe(true);
+      expect(component.globeLoading).toBe(false);
+      expect(internals.loadingFadeTimer).toBeNull();
+    } finally {
+      globalThis.matchMedia = origMatchMedia;
+    }
+  });
+
+  it('mounts all initial network layers and warms up renderer before hiding overlay and starting intro', () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    const rafQueue: FrameRequestCallback[] = [];
+    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    globalThis.cancelAnimationFrame = vi.fn();
+
+    try {
+      const internals = component as unknown as GlobeViewInternals;
+      internals.alive = true;
+      const events: string[] = [];
+
+      const { mock } = createGlobeMock();
+      const origPolygons = mock['polygonsData'] as ReturnType<typeof vi.fn>;
+      const origPaths = mock['pathsData'] as ReturnType<typeof vi.fn>;
+      const origPoints = mock['pointsData'] as ReturnType<typeof vi.fn>;
+      const origArcs = mock['arcsData'] as ReturnType<typeof vi.fn>;
+      mock['polygonsData'] = vi.fn((...args: unknown[]) => {
+        events.push('polygons');
+        return origPolygons(...args);
+      });
+      mock['pathsData'] = vi.fn((...args: unknown[]) => {
+        events.push('paths');
+        return origPaths(...args);
+      });
+      mock['pointsData'] = vi.fn((...args: unknown[]) => {
+        events.push('points');
+        return origPoints(...args);
+      });
+      mock['arcsData'] = vi.fn((...args: unknown[]) => {
+        events.push('arcs');
+        return origArcs(...args);
+      });
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera();
+      mock['scene'] = () => scene;
+      mock['camera'] = () => camera;
+      mock['renderer'] = () => ({
+        render: vi.fn(() => {
+          events.push('render');
+        }),
+      });
+      internals.globe = mock;
+
+      const origHide = internals.hideLoadingOverlay.bind(internals);
+      vi.spyOn(internals, 'hideLoadingOverlay').mockImplementation(() => {
+        events.push('hideOverlay');
+        origHide();
+      });
+
+      internals.scheduleRevealGlobeAndStartIntro(mock);
+      expect(events).toEqual([]);
+
+      // First animation frame mounts layers and warms up renderer while overlay is still visible
+      const firstFrame = rafQueue.shift()!;
+      firstFrame(16);
+      expect(internals.initialLayersMounted).toBe(true);
+      expect(component.globeLoadingHiding).toBe(false);
+      expect(component.globeLoading).toBe(true);
+      expect(events).toEqual(['polygons', 'paths', 'points', 'arcs', 'render']);
+
+      // Second animation frame starts intro and begins overlay fade without redundant re-render
+      const secondFrame = rafQueue.shift()!;
+      secondFrame(32);
+      expect(events).toEqual(['polygons', 'paths', 'points', 'arcs', 'render', 'hideOverlay']);
+      expect(component.globeLoadingHiding).toBe(true);
+      expect(component.globeLoading).toBe(true);
+      expect(internals.introAnimationActive).toBe(true);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
+  });
+
+  it('deduplicates custom layer hover events so markers only refresh when target changes', () => {
+    const internals = component as unknown as GlobeViewInternals;
+    internals.alive = true;
+    const { mock } = createGlobeMock();
+    internals.globe = mock;
+    const customLayerData = mock['customLayerData'] as ReturnType<typeof vi.fn>;
+
+    const ptA = { ...makeDto({ id: 'a' }), markerId: 'a', kind: 'outage' as const };
+    const ptB = { ...makeDto({ id: 'b' }), markerId: 'b', kind: 'outage' as const };
+
+    // Initial null/undefined hovers are no-ops
+    internals.handleCustomLayerHover(null);
+    internals.handleCustomLayerHover(undefined);
+    expect(customLayerData).not.toHaveBeenCalled();
+
+    // Hovering marker A refreshes once; repeated hover on A is a no-op
+    internals.handleCustomLayerHover(ptA);
+    internals.handleCustomLayerHover(ptA);
+    expect(internals.hoveredMarkerId).toBe('a');
+    expect(customLayerData).toHaveBeenCalledTimes(1);
+
+    // Moving to marker B refreshes once
+    internals.handleCustomLayerHover(ptB);
+    expect(internals.hoveredMarkerId).toBe('b');
+    expect(customLayerData).toHaveBeenCalledTimes(2);
+
+    // Leaving to null refreshes once; subsequent null is a no-op
+    internals.handleCustomLayerHover(null);
+    internals.handleCustomLayerHover(null);
+    expect(internals.hoveredMarkerId).toBeNull();
+    expect(customLayerData).toHaveBeenCalledTimes(3);
+  });
+
+  it('fades .globe-loading out over 250ms and cleans up fade timer on ngOnDestroy', () => {
+    vi.useFakeTimers();
+    const origMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = vi.fn(() => ({
+      matches: false,
+      media: '',
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof matchMedia;
+
+    try {
+      const internals = component as unknown as GlobeViewInternals;
+      internals.alive = true;
+      fixture.detectChanges();
+      httpMock.expectOne('/api/outages?simulate=none').flush([]);
+
+      // Normal fade lifecycle
+      internals.hideLoadingOverlay();
+      fixture.detectChanges();
+      expect(component.globeLoadingHiding).toBe(true);
+      expect(component.globeLoading).toBe(true);
+      const overlay = fixture.nativeElement.querySelector('.globe-loading') as HTMLElement;
+      expect(overlay.classList.contains('globe-loading--hiding')).toBe(true);
+
+      vi.advanceTimersByTime(249);
+      expect(component.globeLoading).toBe(true);
+
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(component.globeLoading).toBe(false);
+      expect(fixture.nativeElement.querySelector('.globe-loading')).toBeNull();
+
+      // Cleanup on destroy before timer fires
+      component.globeLoading = true;
+      component.globeLoadingHiding = false;
+      internals.alive = true;
+      internals.hideLoadingOverlay();
+      expect(internals.loadingFadeTimer).not.toBeNull();
+
+      component.ngOnDestroy();
+      expect(internals.loadingFadeTimer).toBeNull();
+
+      vi.advanceTimersByTime(500);
+      expect(component.globeLoading).toBe(true);
+    } finally {
+      globalThis.matchMedia = origMatchMedia;
+      vi.useRealTimers();
+    }
   });
 });

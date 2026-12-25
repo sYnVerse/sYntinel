@@ -81,6 +81,29 @@ const CLOUD_NODE_LABELS: Readonly<Record<NetworkNodeCategory, string>> = {
   ixp: 'IXP',
 };
 
+const SOFTWARE_WEBGL_RENDERER_PATTERN =
+  /swiftshader|llvmpipe|software|microsoft basic render driver/i;
+
+export function isSoftwareWebGlRenderer(rendererName: string | null): boolean {
+  if (!rendererName) return false;
+  return SOFTWARE_WEBGL_RENDERER_PATTERN.test(rendererName);
+}
+
+function detectSoftwareWebGl(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext?.();
+    if (!gl) return false;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) return false;
+    const rendererName = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+    return isSoftwareWebGlRenderer(
+      typeof rendererName === 'string' ? rendererName : null,
+    );
+  } catch {
+    return false;
+  }
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof matchMedia !== 'undefined' &&
@@ -125,7 +148,12 @@ interface GlobeAssetPreload {
   template: `
     <div class="globe-shell">
       @if (globeLoading) {
-        <div class="globe-loading" role="status" aria-live="polite">
+        <div
+          class="globe-loading"
+          [class.globe-loading--hiding]="globeLoadingHiding"
+          role="status"
+          aria-live="polite"
+        >
           <div class="globe-loading-inner">
             <div class="globe-loading-spinner" aria-hidden="true"></div>
             <span class="globe-loading-label">Loading globe…</span>
@@ -158,6 +186,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   @Input() visibleMarkerIds: ReadonlySet<string> | null = null;
 
   globeLoading = true;
+  globeLoadingHiding = false;
 
   private globe: GlobeInstance | null = null;
   private alive = false;
@@ -196,10 +225,15 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private readonly rotateDelayMs = 1250;
   private readonly introScaleDurationMs = 600;
   private readonly introRotationDurationMs = 1200;
+  private readonly introMaxFrameDeltaMs = 50;
+  private readonly loadingFadeDurationMs = 250;
   private introAnimationActive = false;
-  private introAnimationStartTime = 0;
+  private introElapsedMs = 0;
+  private introLastFrameTime: number | null = null;
   private introScene: THREE.Scene | null = null;
   private readonly introRotAxis = new THREE.Vector3(0, 1, 0);
+  private softwareWebGl = false;
+  private loadingFadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   private rotateTimer: ReturnType<typeof setTimeout> | null = null;
   private autoRotateEnabled = false;
@@ -232,7 +266,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private layoutObserver: ResizeObserver | null = null;
   private layoutSyncRaf = 0;
-  private staggerLayerRafs: number[] = [];
+  private revealRafs: number[] = [];
   private initialLayersMounted = false;
   private readonly windowResizeHandler = (): void => this.scheduleGlobeLayoutSync();
   private readonly visibilityChangeHandler = (): void => {
@@ -242,6 +276,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
         cancelAnimationFrame(this.dayNightRaf);
         this.dayNightRaf = 0;
       }
+      this.introLastFrameTime = null;
       return;
     }
     if (this.alive && this.dayNightMaterial && !this.dayNightRaf) {
@@ -310,8 +345,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.dayNightRaf = 0;
     this.dayNightMaterial = null;
     if (this.rotateTimer !== null) clearTimeout(this.rotateTimer);
+    this.clearLoadingFadeTimer();
     if (this.layoutSyncRaf) cancelAnimationFrame(this.layoutSyncRaf);
-    this.cancelStaggeredLayerRafs();
+    this.cancelRevealRafs();
     if (this.layoutObserver) {
       this.layoutObserver.disconnect();
       this.layoutObserver = null;
@@ -545,10 +581,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     });
 
     globe.onCustomLayerHover((point) => {
-      const id = point ? mapPointMarkerId(point as GlobeMapPoint) : null;
-      if (id === this.hoveredMarkerId) return;
-      this.hoveredMarkerId = id;
-      this.refreshMapMarkersOnGlobe();
+      this.handleCustomLayerHover(point);
     });
 
     globe.onGlobeReady(() => {
@@ -595,10 +628,17 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.refreshMapMarkersOnGlobe();
 
       const scene = globe.scene();
-      scene.scale.setScalar(1e-6);
-      scene.setRotationFromAxisAngle(this.introRotAxis, Math.PI * 2);
       this.introScene = scene;
       this.introAnimationActive = false;
+      this.introElapsedMs = 0;
+      this.introLastFrameTime = null;
+      if (this.shouldSkipIntroAnimation()) {
+        scene.scale.setScalar(1);
+        scene.rotation.set(0, 0, 0);
+      } else {
+        scene.scale.setScalar(1e-6);
+        scene.setRotationFromAxisAngle(this.introRotAxis, Math.PI * 2);
+      }
 
       this.dayNightTick();
       this.onGlobeAltitudeChanged(globe, globe.pointOfView().altitude);
@@ -615,33 +655,104 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     );
   }
 
-  private scheduleRevealGlobeAndStartIntro(globe: GlobeInstance): void {
-    this.ngZone.runOutsideAngular(() => {
-      requestAnimationFrame(() => {
-        if (!this.alive) return;
-        requestAnimationFrame(() => {
-          if (!this.alive) return;
-          try {
-            globe.renderer().render(globe.scene(), globe.camera());
-          } catch {
-            /* ignore */
-          }
-          if (this.alive && this.globe) {
-            this.applyFocusModeRendering({ syncLayers: false });
-          }
-          this.introAnimationActive = true;
-          this.introAnimationStartTime = performance.now();
-          this.ngZone.run(() => {
-            this.globeLoading = false;
-          });
-          this.scheduleStaggeredNetworkLayers(globe);
-        });
+  private handleCustomLayerHover(point: object | null | undefined): void {
+    const id = point ? mapPointMarkerId(point as GlobeMapPoint) || null : null;
+    if (id === this.hoveredMarkerId) return;
+    this.hoveredMarkerId = id;
+    this.refreshMapMarkersOnGlobe();
+  }
+
+  private shouldSkipIntroAnimation(): boolean {
+    return this.softwareWebGl || prefersReducedMotion();
+  }
+
+  private clearLoadingFadeTimer(): void {
+    if (this.loadingFadeTimer !== null) {
+      clearTimeout(this.loadingFadeTimer);
+      this.loadingFadeTimer = null;
+    }
+  }
+
+  private hideLoadingOverlay(): void {
+    if (!this.globeLoading || this.globeLoadingHiding) return;
+    if (prefersReducedMotion()) {
+      this.ngZone.run(() => {
+        this.globeLoadingHiding = true;
+        this.globeLoading = false;
       });
+      return;
+    }
+    this.ngZone.run(() => {
+      this.globeLoadingHiding = true;
+    });
+    this.clearLoadingFadeTimer();
+    this.loadingFadeTimer = setTimeout(() => {
+      this.loadingFadeTimer = null;
+      if (!this.alive) return;
+      this.ngZone.run(() => {
+        this.globeLoading = false;
+      });
+    }, this.loadingFadeDurationMs);
+  }
+
+  private startIntroOrRevealImmediately(globe: GlobeInstance): void {
+    const scene = globe.scene();
+    if (this.shouldSkipIntroAnimation()) {
+      scene.scale.setScalar(1);
+      scene.rotation.set(0, 0, 0);
+      this.introAnimationActive = false;
+      this.introScene = null;
+      this.introElapsedMs = 0;
+      this.introLastFrameTime = null;
+      return;
+    }
+    this.introScene = scene;
+    this.introElapsedMs = 0;
+    this.introLastFrameTime = performance.now();
+    this.introAnimationActive = true;
+  }
+
+  private mountInitialNetworkLayers(globe: GlobeInstance): void {
+    this.applyCountryPolygonsLayer(globe);
+    this.applyPathsLayer(globe);
+    this.applyCloudRegionsLayer(globe);
+    this.applyBlastRadiusArcsLayer(globe);
+    this.initialLayersMounted = true;
+  }
+
+  private scheduleRevealGlobeAndStartIntro(globe: GlobeInstance): void {
+    this.cancelRevealRafs();
+    this.ngZone.runOutsideAngular(() => {
+      const f1 = requestAnimationFrame(() => {
+        if (!this.alive) return;
+        this.mountInitialNetworkLayers(globe);
+        if (this.alive && this.globe) {
+          this.applyFocusModeRendering({ syncLayers: false });
+        }
+        try {
+          globe.renderer().render(globe.scene(), globe.camera());
+        } catch {
+          /* ignore */
+        }
+        const f2 = requestAnimationFrame(() => {
+          this.revealRafs = [];
+          if (!this.alive) return;
+          this.startIntroOrRevealImmediately(globe);
+          this.hideLoadingOverlay();
+        });
+        this.revealRafs.push(f2);
+      });
+      this.revealRafs.push(f1);
     });
   }
 
   private applyRendererPerformance(globe: GlobeInstance): void {
     const r = globe.renderer();
+    this.softwareWebGl = detectSoftwareWebGl(r);
+    if (this.softwareWebGl) {
+      r.setPixelRatio(1);
+      return;
+    }
     const dpr =
       typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     r.setPixelRatio(Math.min(dpr, 1.5));
@@ -659,37 +770,11 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     );
   }
 
-  private cancelStaggeredLayerRafs(): void {
-    for (const id of this.staggerLayerRafs) {
+  private cancelRevealRafs(): void {
+    for (const id of this.revealRafs) {
       cancelAnimationFrame(id);
     }
-    this.staggerLayerRafs = [];
-  }
-
-  private scheduleStaggeredNetworkLayers(globe: GlobeInstance): void {
-    this.cancelStaggeredLayerRafs();
-    this.ngZone.runOutsideAngular(() => {
-      const f1 = requestAnimationFrame(() => {
-        if (!this.alive || !this.globe) return;
-        this.applyCountryPolygonsLayer(globe);
-
-        const f2 = requestAnimationFrame(() => {
-          if (!this.alive || !this.globe) return;
-          this.applyPathsLayer(globe);
-
-          const f3 = requestAnimationFrame(() => {
-            if (!this.alive || !this.globe) return;
-            this.applyCloudRegionsLayer(globe);
-            this.applyBlastRadiusArcsLayer(globe);
-            this.initialLayersMounted = true;
-            this.staggerLayerRafs = [];
-          });
-          this.staggerLayerRafs.push(f3);
-        });
-        this.staggerLayerRafs.push(f2);
-      });
-      this.staggerLayerRafs.push(f1);
-    });
+    this.revealRafs = [];
   }
 
   private applyFocusModeRendering(options: { syncLayers?: boolean } = {}): void {
@@ -877,7 +962,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private applyBloomForFocus(): void {
     if (!this.globeBloomPass) return;
-    this.globeBloomPass.enabled = !this.focusMode;
+    this.globeBloomPass.enabled = !this.focusMode && !this.softwareWebGl;
   }
 
   private onGlobeAltitudeChanged(globe: GlobeInstance, altitude: number): void {
@@ -905,25 +990,32 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     }
   };
 
-  private stepGlobeIntroAnimation(): void {
+  private stepGlobeIntroAnimation(now = performance.now()): void {
     if (!this.introAnimationActive || !this.introScene) return;
-    const elapsed = performance.now() - this.introAnimationStartTime;
-    const ps = Math.min(1, elapsed / this.introScaleDurationMs);
-    const pr = Math.min(1, elapsed / this.introRotationDurationMs);
+    if (this.introLastFrameTime === null) {
+      this.introLastFrameTime = now;
+    } else {
+      const dt = Math.max(0, now - this.introLastFrameTime);
+      this.introLastFrameTime = now;
+      this.introElapsedMs += Math.min(dt, this.introMaxFrameDeltaMs);
+    }
+    const ps = Math.min(1, this.introElapsedMs / this.introScaleDurationMs);
+    const pr = Math.min(1, this.introElapsedMs / this.introRotationDurationMs);
     const k = THREE.MathUtils.lerp(1e-6, 1, easeOutQuad(ps));
     this.introScene.scale.setScalar(k);
     const angle = THREE.MathUtils.lerp(Math.PI * 2, 0, easeOutQuint(pr));
     this.introScene.setRotationFromAxisAngle(this.introRotAxis, angle);
-    if (elapsed >= this.introRotationDurationMs) {
+    if (this.introElapsedMs >= this.introRotationDurationMs) {
       this.introScene.scale.setScalar(1);
       this.introScene.rotation.set(0, 0, 0);
       this.introAnimationActive = false;
       this.introScene = null;
+      this.introLastFrameTime = null;
     }
   }
 
   private configureBloom(globe: GlobeInstance): void {
-    if (this.bloomConfigured) return;
+    if (this.bloomConfigured || this.softwareWebGl) return;
     const composer = globe.postProcessingComposer?.();
     if (!composer) return;
 
