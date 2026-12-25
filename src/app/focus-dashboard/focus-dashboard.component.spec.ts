@@ -490,6 +490,207 @@ describe('FocusDashboardComponent', () => {
     );
   });
 
+  it('does not mutate state or schedule a reset timer if destroyed while clipboard.writeText is pending', async () => {
+    vi.useFakeTimers();
+    let resolveClipboard!: () => void;
+    const writeText = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveClipboard = resolve;
+        }),
+    );
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    component.selectedOutage = makeOutage({ id: 'statuspage-cloudflare', title: 'Cloudflare' });
+    fixture.detectChanges();
+
+    const promise = component.copyBadgeMarkdown();
+    expect(writeText).toHaveBeenCalledTimes(1);
+
+    fixture.destroy();
+    resolveClipboard();
+    await promise;
+
+    expect(component.badgeCopied).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5000);
+    expect(component.badgeCopied).toBe(false);
+  });
+
+  it('ignores stale out-of-order refreshFocusHistory responses', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+
+    type HistoryResult = Awaited<ReturnType<HistoryService['fetchHistory']>>;
+    let resolveFirst!: (value: HistoryResult) => void;
+    let resolveSecond!: (value: HistoryResult) => void;
+
+    vi.spyOn(historyService, 'fetchHistory')
+      .mockImplementationOnce(
+        () =>
+          new Promise<HistoryResult>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<HistoryResult>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    component.apiMode = 'live';
+    component.currentSimulation = 'none';
+    fixture.detectChanges(); // triggers request #1 (24h)
+
+    component.setFocusTimeframe(168); // triggers request #2 (168h)
+
+    const secondResponse: HistoryResult = {
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: null,
+      hours: 168,
+      generatedAt: baseMs,
+      uptimePercent: 99.9,
+      totalSamples: 50,
+      buckets: [],
+      latencySeries: [{ timestamp: baseMs, latencyMs: 55, status: 'up' }],
+      transitions: [],
+    };
+    const firstResponse: HistoryResult = {
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: null,
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 50.0,
+      totalSamples: 10,
+      buckets: [],
+      latencySeries: [{ timestamp: baseMs, latencyMs: 999, status: 'down' }],
+      transitions: [],
+    };
+
+    resolveSecond(secondResponse);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.focusHistory).toBe(secondResponse);
+
+    resolveFirst(firstResponse);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.focusHistory).toBe(secondResponse);
+    expect(component.focusHistory?.hours).toBe(168);
+  });
+
+  it('ignores refreshFocusHistory resolutions after fixture.destroy()', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+
+    type HistoryResult = Awaited<ReturnType<HistoryService['fetchHistory']>>;
+    let resolvePending!: (value: HistoryResult) => void;
+    vi.spyOn(historyService, 'fetchHistory').mockImplementationOnce(
+      () =>
+        new Promise<HistoryResult>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+
+    component.apiMode = 'live';
+    component.currentSimulation = 'none';
+    fixture.detectChanges();
+
+    fixture.destroy();
+    resolvePending({
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: null,
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 99.0,
+      totalSamples: 12,
+      buckets: [],
+      latencySeries: [{ timestamp: baseMs, latencyMs: 40, status: 'up' }],
+      transitions: [],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(component.focusHistory).toBeNull();
+  });
+
+  it('clears focusHistory and skips fetch when currentSimulation is not none', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+
+    const fetchSpy = vi.spyOn(historyService, 'fetchHistory').mockResolvedValueOnce({
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: null,
+      hours: 24,
+      generatedAt: baseMs,
+      uptimePercent: 99.5,
+      totalSamples: 24,
+      buckets: [],
+      latencySeries: [{ timestamp: baseMs, latencyMs: 60, status: 'up' }],
+      transitions: [],
+    });
+
+    component.apiMode = 'live';
+    component.currentSimulation = 'none';
+    fixture.detectChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(component.focusHistory).not.toBeNull();
+    expect(component.hasFocusLiveHistory).toBe(true);
+
+    component.currentSimulation = 'aws-collapse';
+    component.ngOnChanges({
+      currentSimulation: new SimpleChange('none', 'aws-collapse', false),
+    });
+
+    expect(component.focusHistory).toBeNull();
+    expect(component.hasFocusLiveHistory).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches focusScope back to service when selectedOutage changes via ngOnChanges', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const fetchSpy = vi.spyOn(historyService, 'fetchHistory').mockResolvedValue(null);
+
+    const github = makeOutage({ id: 'statuspage-github', title: 'GitHub' });
+    const aws = makeOutage({ id: 'statuspage-aws', title: 'AWS us-east-1', status: 'down' });
+
+    component.apiMode = 'live';
+    component.currentSimulation = 'none';
+    component.selectedOutage = github;
+    component.allOutages = [github, aws];
+    fixture.detectChanges();
+
+    component.setFocusScope('fleet');
+    expect(component.focusScope).toBe('fleet');
+    expect(component.effectiveFocusScope).toBe('fleet');
+
+    component.selectedOutage = aws;
+    component.ngOnChanges({
+      selectedOutage: new SimpleChange(github, aws, false),
+    });
+
+    expect(component.focusScope).toBe('service');
+    expect(component.effectiveFocusScope).toBe('service');
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serviceId: 'statuspage-aws', hours: 24 }),
+    );
+  });
+
   it('renders Active Incident banner above log feed with description and safe https link when degraded or down', () => {
     component.focusScope = 'service';
     component.selectedOutage = makeOutage({

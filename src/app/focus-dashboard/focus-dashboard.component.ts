@@ -527,6 +527,10 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
       }
     }
 
+    if (this.destroyed) {
+      return;
+    }
+
     if (!copied && typeof document !== 'undefined') {
       try {
         const textarea = document.createElement('textarea');
@@ -543,18 +547,21 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
       }
     }
 
-    if (copied) {
+    if (copied && !this.destroyed) {
       this.ngZone.run(() => {
         this.badgeCopied = true;
         if (this.badgeCopyResetId !== null) {
           clearTimeout(this.badgeCopyResetId);
         }
         this.badgeCopyResetId = setTimeout(() => {
+          if (this.destroyed) {
+            return;
+          }
           this.badgeCopied = false;
           this.badgeCopyResetId = null;
-          this.cdr.markForCheck();
+          this.cdr.detectChanges();
         }, 2000);
-        this.cdr.markForCheck();
+        this.cdr.detectChanges();
       });
     }
   }

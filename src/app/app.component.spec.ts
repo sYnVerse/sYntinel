@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppComponent } from './app.component';
+import { HistoryService } from './history.service';
 import { GLOBE_NETWORK_LAYERS_STORAGE_KEY } from './globe-view/network-layers';
 import type { GlobeOutagePoint } from './outage.models';
 
@@ -176,6 +177,43 @@ describe('AppComponent', () => {
     expect(component.selectedOutage).toBe(fallback);
     expect(component.sidebarInsetPx).toBe(0);
     expect(new URL(window.location.href).searchParams.get('outage')).toBe('simulated-github');
+  });
+
+  it('selects deep-linked ?outage=statuspage-aws directly in onOutagesCatalog without falling back to simulated-github', async () => {
+    const historyService = TestBed.inject(HistoryService);
+    historyService.clearCache();
+    const fetchSpy = vi.spyOn(historyService, 'fetchHistory').mockResolvedValue(null);
+
+    const fallback = makeOutage({ id: 'simulated-github', title: 'GitHub' });
+    const aws = makeOutage({
+      id: 'statuspage-aws',
+      title: 'AWS us-east-1',
+      status: 'down',
+      platform: 'public-feeds',
+    });
+
+    window.history.replaceState(null, '', '/?outage=statuspage-aws&focus=1');
+    fixture.detectChanges(); // runs ngOnInit and triggers @if (focusMode) + @defer
+    await Promise.resolve();
+    fixture.detectChanges(); // mounts deferred FocusDashboard
+
+    expect(fixture.nativeElement.querySelector('app-focus-dashboard')).not.toBeNull();
+
+    component.onOutagesCatalog({
+      outages: [fallback, aws],
+      mode: 'live',
+      provider: 'public-feeds',
+    });
+    fixture.detectChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(component.selectedOutage).toBe(aws);
+    expect(component.sidebarInsetPx).toBe(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceId: 'statuspage-aws', hours: 24 }),
+    );
   });
 
   it('updates currentSimulation via onSimulationChange', () => {

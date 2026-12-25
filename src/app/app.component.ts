@@ -107,6 +107,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private sidebarExplicitOpen = false;
   private panelCloseAnimationStarted = false;
+  private initialOutageCatalogHandled = false;
   sidebarPanelResizing = false;
 
   @HostBinding('style.--sidebar-inset.px')
@@ -331,6 +332,16 @@ export class AppComponent implements OnInit, OnDestroy {
       const match = event.outages.find((o) => o.markerId === this.selectedOutage?.markerId);
       if (match) {
         this.selectedOutage = match;
+      }
+    } else if (!this.initialOutageCatalogHandled && this.initialOutageQuery?.trim()) {
+      const want = this.initialOutageQuery.trim().toLowerCase();
+      const match = event.outages.find((o) => o.markerId.toLowerCase() === want);
+      if (match) {
+        this.initialOutageCatalogHandled = true;
+        this.selectedOutage = match;
+        this.sidebarInsetPx = this.focusMode ? 0 : 640;
+      } else if (this.focusMode) {
+        this.applyFocusFallbackOutageIfNeeded();
       }
     } else if (this.focusMode) {
       this.applyFocusFallbackOutageIfNeeded();
