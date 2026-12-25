@@ -18,6 +18,7 @@ import {
   type GlobeNetworkLayers,
 } from './globe-view/network-layers';
 import type {
+  RegionalProbeMetricDto,
   ServiceHistoryResponseDto,
   ServiceStatus,
   StatusTransitionDto,
@@ -35,6 +36,14 @@ import {
   parseShareableUrlState,
   type ShareableStatusFilter,
 } from './url-state';
+import {
+  filterOutages,
+  hasActiveOutageFilters,
+  loadMyStackIds,
+  saveMyStackIds,
+  type OutageCategory,
+  type OutageStatusFilter,
+} from './outage-filters';
 import { OutageSidebarComponent } from './outage-sidebar/outage-sidebar.component';
 
 /**
@@ -78,6 +87,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly historyService = inject(HistoryService);
   private focusTransitionClearId: ReturnType<typeof setTimeout> | null = null;
   private focusRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
+  private badgeCopyResetId: ReturnType<typeof setTimeout> | null = null;
   private portableUiMql: MediaQueryList | null = null;
   private focusHistoryAbortController: AbortController | null = null;
   private focusHistoryRequestSeq = 0;
@@ -86,6 +96,7 @@ export class AppComponent implements OnInit, OnDestroy {
   focusHours: FocusTimeframeHours = 24;
   focusScope: FocusScope = 'service';
   focusLogSeverity: FocusLogSeverityFilter = 'all';
+  badgeCopied = false;
 
   readonly focusTimeframeOptions: ReadonlyArray<{ hours: FocusTimeframeHours; label: string }> = [
     { hours: 1, label: '1h' },
@@ -231,6 +242,31 @@ export class AppComponent implements OnInit, OnDestroy {
     return 'ALL OPERATIONAL';
   }
 
+  get focusIncidentContext(): {
+    status: ServiceStatus;
+    isActive: boolean;
+    label: string;
+    description: string;
+    link: string | null;
+  } | null {
+    if (this.effectiveFocusScope !== 'service' || !this.selectedOutage) {
+      return null;
+    }
+    const { status } = this.selectedOutage;
+    const description = (this.selectedOutage.description ?? '').trim();
+    const isActive = status === 'down' || status === 'degraded';
+    if (!isActive && description.length === 0) {
+      return null;
+    }
+    return {
+      status,
+      isActive,
+      label: isActive ? 'Active Incident' : 'Current Status',
+      description: description || 'No incident summary provided by upstream feed.',
+      link: toSafeHttpsUrl(this.selectedOutage.link),
+    };
+  }
+
   get hasFocusLiveHistory(): boolean {
     return (
       this.focusMode &&
@@ -356,6 +392,13 @@ export class AppComponent implements OnInit, OnDestroy {
       avgMs: Math.round(sum / series.length),
       peakMs: peak,
     };
+  }
+
+  get focusRegionalLatency(): RegionalProbeMetricDto[] {
+    if (!this.hasFocusLiveHistory || !this.focusHistory?.regionalLatency) {
+      return [];
+    }
+    return this.focusHistory.regionalLatency.slice(0, 6);
   }
 
   get focusFleetCounts(): {
@@ -596,6 +639,72 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
+  get focusBadgeServiceSlug(): string {
+    return this.effectiveFocusScope === 'service' && this.selectedOutage
+      ? this.selectedOutage.id
+      : 'global';
+  }
+
+  get focusBadgeMarkdown(): string {
+    const slug = this.focusBadgeServiceSlug;
+    const isGlobal = slug === 'global';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://syntinel.christran.io';
+    const badgeUrl = `${origin}/api/badge/${encodeURIComponent(slug)}.svg`;
+    const alt = isGlobal
+      ? 'sYntinel global status'
+      : `sYntinel ${this.selectedOutage?.title ?? slug} status`;
+    const targetUrl = isGlobal
+      ? `${origin}/?focus=1`
+      : `${origin}/?outage=${encodeURIComponent(slug)}&focus=1`;
+    return `[![${alt}](${badgeUrl})](${targetUrl})`;
+  }
+
+  async copyBadgeMarkdown(): Promise<void> {
+    const markdown = this.focusBadgeMarkdown;
+    let copied = false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(markdown);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = markdown;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      this.badgeCopied = true;
+      if (this.badgeCopyResetId !== null) {
+        clearTimeout(this.badgeCopyResetId);
+      }
+      this.badgeCopyResetId = setTimeout(() => {
+        this.badgeCopied = false;
+        this.badgeCopyResetId = null;
+        this.cdr.markForCheck();
+      }, 2000);
+      this.cdr.markForCheck();
+    }
+  }
+
   ngOnDestroy(): void {
     this.stopFocusAutoRefresh();
     this.focusHistoryAbortController?.abort();
@@ -603,6 +712,10 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.focusTransitionClearId !== null) {
       clearTimeout(this.focusTransitionClearId);
       this.focusTransitionClearId = null;
+    }
+    if (this.badgeCopyResetId !== null) {
+      clearTimeout(this.badgeCopyResetId);
+      this.badgeCopyResetId = null;
     }
     this.portableUiMql?.removeEventListener('change', this.onPortableUiChange);
     this.portableUiMql = null;
@@ -614,22 +727,90 @@ export class AppComponent implements OnInit, OnDestroy {
   selectedOutage: GlobeOutagePoint | null = null;
   allOutages: GlobeOutagePoint[] = [];
   activeStatusFilter: ShareableStatusFilter | null = null;
+  searchQuery = '';
+  statusFilters = new Set<OutageStatusFilter>();
+  categoryFilters = new Set<OutageCategory>();
+  myStackOnly = false;
+  pinnedServiceIds = loadMyStackIds();
   visibleGlobeMarkerIds: ReadonlySet<string> | null = null;
 
+  get filteredOutages(): GlobeOutagePoint[] {
+    const base = this.activeStatusFilter
+      ? this.allOutages.filter((o) => o.status === this.activeStatusFilter)
+      : this.allOutages;
+    return filterOutages(base, {
+      search: this.searchQuery,
+      statuses: this.statusFilters,
+      categories: this.categoryFilters,
+      myStackOnly: this.myStackOnly,
+      pinnedIds: this.pinnedServiceIds,
+    });
+  }
+
   private recomputeVisibleGlobeMarkerIds(): void {
-    if (!this.activeStatusFilter) {
+    if (
+      !this.activeStatusFilter &&
+      !hasActiveOutageFilters({
+        search: this.searchQuery,
+        statuses: this.statusFilters,
+        categories: this.categoryFilters,
+        myStackOnly: this.myStackOnly,
+      })
+    ) {
       this.visibleGlobeMarkerIds = null;
       return;
     }
-    this.visibleGlobeMarkerIds = new Set(
-      this.allOutages
-        .filter((o) => o.status === this.activeStatusFilter)
-        .map((o) => o.markerId),
-    );
+    this.visibleGlobeMarkerIds = new Set(this.filteredOutages.map((o) => o.markerId));
   }
 
   onStatusFilterChange(status: ShareableStatusFilter | null): void {
     this.activeStatusFilter = status;
+    this.recomputeVisibleGlobeMarkerIds();
+    this.syncUrlQueryParams();
+  }
+
+  onSearchQueryChange(query: string): void {
+    this.searchQuery = query;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onToggleStatusFilter(status: OutageStatusFilter): void {
+    const next = new Set(this.statusFilters);
+    if (next.has(status)) next.delete(status);
+    else next.add(status);
+    this.statusFilters = next;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onToggleCategoryFilter(category: OutageCategory): void {
+    const next = new Set(this.categoryFilters);
+    if (next.has(category)) next.delete(category);
+    else next.add(category);
+    this.categoryFilters = next;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onMyStackOnlyChange(enabled: boolean): void {
+    this.myStackOnly = enabled;
+    this.recomputeVisibleGlobeMarkerIds();
+    this.cdr.markForCheck();
+  }
+
+  onPinServiceToggle(serviceId: string): void {
+    const next = new Set(this.pinnedServiceIds);
+    if (next.has(serviceId)) next.delete(serviceId);
+    else next.add(serviceId);
+    this.pinnedServiceIds = next;
+    saveMyStackIds(next);
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onClearOutageFilters(): void {
+    this.activeStatusFilter = null;
+    this.searchQuery = '';
+    this.statusFilters = new Set();
+    this.categoryFilters = new Set();
+    this.myStackOnly = false;
     this.recomputeVisibleGlobeMarkerIds();
     this.syncUrlQueryParams();
   }
@@ -879,5 +1060,17 @@ export class AppComponent implements OnInit, OnDestroy {
       focusMode: this.focusMode,
     });
     window.history.replaceState(window.history.state, '', nextUrl);
+  }
+}
+function toSafeHttpsUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
   }
 }

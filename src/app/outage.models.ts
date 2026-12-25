@@ -22,6 +22,8 @@ export interface OutageDto {
   affectedComponents?: string[];
   incidentUpdates?: IncidentTimelineUpdateDto[];
   startedAt?: number;
+  category?: string;
+  httpStatus?: number | null;
   timestamp: number;
 }
 

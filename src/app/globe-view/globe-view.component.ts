@@ -183,6 +183,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private readonly markerHitTargetHeightFactorCoarsePointer = 1.5;
   private readonly streamMarkerVisibleName = 'outageMarkerVisible';
   private readonly streamMarkerHitName = 'outageMarkerHit';
+  private readonly streamMarkerCustomRingName = 'outageMarkerCustomRing';
+  private customRingSharedGeometry: THREE.BufferGeometry | null = null;
+  private customRingMaterial: THREE.MeshBasicMaterial | null = null;
   private readonly markerAltitudeMin = 0.003;
   private readonly markerAltitudeMax = 0.5;
   private readonly markerAltitudeFocusClearance = 0.045;
@@ -342,6 +345,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       document.addEventListener('visibilitychange', this.visibilityChangeHandler);
     }
 
+    void this.fetchAndApplyOutages(true);
+    this.startOutagesRefreshTimer();
+
     void this.preloadGlobeAssets().then((preload) => {
       if (!this.alive) {
         preload?.disposeTextures();
@@ -361,8 +367,12 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.borderPaths = preload.borderPaths;
       this.instantiateGlobe(el, preload);
       this.syncSelectedMapFocus();
-      void this.fetchAndApplyOutages(true);
-      this.startOutagesRefreshTimer();
+      if (this.globe && this.outagePoints.length > 0) {
+        this.refreshMapMarkersOnGlobe();
+        if (this.networkLayers.blastRadiusArcs && !this.focusMode) {
+          this.applyBlastRadiusArcsLayer(this.globe);
+        }
+      }
     });
   }
 
@@ -464,7 +474,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private startOutagesRefreshTimer(): void {
     this.stopOutagesRefreshTimer();
     this.outagesRefreshIntervalId = setInterval(() => {
-      if (!this.alive || !this.globe) return;
+      if (!this.alive) return;
       void this.refreshOutagesFromApi();
     }, this.outagesRefreshIntervalMs);
   }
@@ -982,6 +992,32 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     }
   }
 
+  private getCustomRingGeometry(): THREE.BufferGeometry {
+    if (!this.customRingSharedGeometry) {
+      const g = new THREE.RingGeometry(1.45, 2.05, 4);
+      g.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 4));
+      this.customRingSharedGeometry = g;
+    }
+    return this.customRingSharedGeometry;
+  }
+
+  private getCustomRingMaterial(): THREE.MeshBasicMaterial {
+    if (!this.customRingMaterial) {
+      this.customRingMaterial = new THREE.MeshBasicMaterial({
+        color: '#22d3ee',
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+    }
+    return this.customRingMaterial;
+  }
+
+  private isCustomServiceMarker(d: GlobeOutagePoint): boolean {
+    return d.platform === 'custom' || d.category === 'My Services';
+  }
+
   private createMapMarkerGroup(d: GlobeMapPoint): THREE.Group {
     const group = new THREE.Group();
     const geom = this.getStreamCylinderGeometry();
@@ -991,8 +1027,15 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.applyOutageMarkerAppearance(visMat, d);
     const vis = new THREE.Mesh(geom, visMat);
     vis.name = this.streamMarkerVisibleName;
+    const customRing = new THREE.Mesh(
+      this.getCustomRingGeometry(),
+      this.getCustomRingMaterial(),
+    );
+    customRing.name = this.streamMarkerCustomRingName;
+    customRing.visible = this.isCustomServiceMarker(d);
     group.add(hit);
     group.add(vis);
+    group.add(customRing);
     return group;
   }
 
@@ -1079,6 +1122,14 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       rs * this.markerHitTargetRadiusFactor,
       h * this.markerHitTargetHeightFactor,
     );
+    const customRing = group.getObjectByName(
+      this.streamMarkerCustomRingName,
+    ) as THREE.Mesh | undefined;
+    if (customRing) {
+      customRing.visible = this.isCustomServiceMarker(d);
+      customRing.scale.set(rs, rs, 1);
+      customRing.position.set(0, 0, -Math.max(0.08, globeRadius * 0.002));
+    }
   }
 
   private refreshMapMarkersOnGlobe(): void {

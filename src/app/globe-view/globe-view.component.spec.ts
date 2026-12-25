@@ -142,11 +142,15 @@ describe('GlobeViewComponent', () => {
     fixture.destroy();
   });
 
-  it('creates with loading overlay visible', () => {
+  it('creates with loading overlay visible and fetches outages immediately in parallel with preload', () => {
     fixture.detectChanges();
     expect(component).toBeTruthy();
     expect(component.globeLoading).toBe(true);
     expect(fixture.nativeElement.querySelector('.globe-loading')).not.toBeNull();
+
+    const req = httpMock.expectOne('/api/outages?simulate=none');
+    expect(req.request.method).toBe('GET');
+    req.flush([]);
   });
 
   it('fetches outages, parses mode/provider headers, filters invalid DTOs, and emits catalog', async () => {

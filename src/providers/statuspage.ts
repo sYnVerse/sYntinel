@@ -13,6 +13,8 @@ export interface StatuspageProvider {
   name: string;
   summaryUrl: string;
   statusPageUrl: string;
+  probeTarget?: string;
+  probeType?: 'ping' | 'http';
   latitude: number;
   longitude: number;
 }
@@ -59,6 +61,8 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'GitHub',
     summaryUrl: 'https://www.githubstatus.com/api/v2/summary.json',
     statusPageUrl: 'https://www.githubstatus.com',
+    probeTarget: 'api.github.com',
+    probeType: 'http',
     latitude: 37.7749,
     longitude: -122.4194,
   },
@@ -67,6 +71,8 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'Cloudflare',
     summaryUrl: 'https://www.cloudflarestatus.com/api/v2/summary.json',
     statusPageUrl: 'https://www.cloudflarestatus.com',
+    probeTarget: '1.1.1.1',
+    probeType: 'ping',
     latitude: 30.2672,
     longitude: -97.7431,
   },
@@ -75,6 +81,8 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'OpenAI',
     summaryUrl: 'https://status.openai.com/api/v2/summary.json',
     statusPageUrl: 'https://status.openai.com',
+    probeTarget: 'api.openai.com',
+    probeType: 'http',
     latitude: 47.6062,
     longitude: -122.3321,
   },
@@ -83,6 +91,8 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'Anthropic',
     summaryUrl: 'https://status.anthropic.com/api/v2/summary.json',
     statusPageUrl: 'https://status.claude.com',
+    probeTarget: 'api.anthropic.com',
+    probeType: 'http',
     latitude: 51.5074,
     longitude: -0.1278,
   },
@@ -91,6 +101,8 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     name: 'Vercel',
     summaryUrl: 'https://www.vercel-status.com/api/v2/summary.json',
     statusPageUrl: 'https://www.vercel-status.com',
+    probeTarget: 'vercel.com',
+    probeType: 'http',
     latitude: 52.5200,
     longitude: 13.4050,
   },

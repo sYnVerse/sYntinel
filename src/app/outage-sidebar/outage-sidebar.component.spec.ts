@@ -559,4 +559,97 @@ describe('OutageSidebarComponent', () => {
       expect(component.panelWidthDragActive).toBe(false);
     });
   });
+
+  it('renders distinct My Services indicator and badge for custom HTTP probe entries', () => {
+    const customProbe = makeOutage({
+      id: 'custom-synx',
+      markerId: 'custom-synx',
+      title: 'synx.christran.io',
+      platform: 'custom',
+      service: 'custom',
+      category: 'My Services',
+      status: 'up',
+      latencyMs: 42,
+      description: 'HTTP 200 OK (42ms). Self-hosted probe healthy.',
+      link: 'https://synx.christran.io',
+    });
+
+    component.allOutages = [customProbe];
+    component.outage = customProbe;
+    component.dataLoaded = true;
+    component.apiMode = 'live';
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(component.isMyService(customProbe)).toBe(true);
+    expect(component.myServicesCount).toBe(1);
+    expect(component.platformTagLabel(customProbe)).toBe('My Services');
+    expect(el.querySelector('.outage-category-badge')?.textContent?.trim()).toBe('My Services');
+    expect(el.querySelector('.stream-browse-card--custom')).not.toBeNull();
+    expect(el.querySelector('.outage-card-platform-tag[data-platform="custom"]')?.textContent?.trim()).toBe('My Services');
+  });
+
+  it('renders Globalping regional latency breakdown when present and falls back cleanly when absent', () => {
+    const outage = makeOutage({
+      id: 'statuspage-cloudflare',
+      markerId: 'statuspage-cloudflare',
+      title: 'Cloudflare',
+      platform: 'public-feeds',
+      latencyMs: 64,
+    });
+    component.outage = outage;
+    component.allOutages = [outage];
+    component.dataLoaded = true;
+    component.apiMode = 'live';
+    component.currentSimulation = 'none';
+    component.serviceHistory = {
+      mode: 'live',
+      provider: 'public-feeds',
+      serviceId: 'statuspage-cloudflare',
+      hours: 24,
+      generatedAt: 1700000000000,
+      uptimePercent: 100,
+      totalSamples: 10,
+      buckets: [],
+      latencySeries: [],
+      transitions: [],
+      regionalLatency: [
+        {
+          serviceId: 'statuspage-cloudflare',
+          region: 'NA',
+          target: '1.1.1.1',
+          protocol: 'ping',
+          rttMs: 12,
+          packetLoss: 0,
+          status: 'ok',
+          measuredAt: 1700000000000,
+        },
+        {
+          serviceId: 'statuspage-cloudflare',
+          region: 'EU',
+          target: '1.1.1.1',
+          protocol: 'ping',
+          rttMs: 88,
+          packetLoss: 25,
+          status: 'degraded',
+          measuredAt: 1700000000000,
+        },
+      ],
+    };
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const panel = el.querySelector('[data-testid="sidebar-regional-latency"]');
+    expect(panel).not.toBeNull();
+    expect(panel?.textContent).toContain('NA');
+    expect(panel?.textContent).toContain('12 ms');
+    expect(panel?.textContent).toContain('25% loss');
+
+    component.serviceHistory = {
+      ...component.serviceHistory,
+      regionalLatency: undefined,
+    };
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="sidebar-regional-latency"]')).toBeNull();
+  });
 });
