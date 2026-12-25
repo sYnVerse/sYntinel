@@ -11,3 +11,5 @@
 # ALERT_SERVICE_ALLOWLIST=statuspage-cloudflare,statuspage-github
 # Optional anti-flapping cooldown in seconds (default 600):
 # ALERT_COOLDOWN_SECONDS=600
+# Optional Globalping API token for higher multi-region probe rate limits:
+# GLOBALPING_API_TOKEN=your_globalping_token

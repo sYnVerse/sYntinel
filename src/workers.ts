@@ -5,6 +5,7 @@ import {
 } from './geolocation';
 import { getLogoForName, getThumbnailUrl, statusToColor } from './providers/icons';
 import { fetchPublicFeeds } from './providers/public-feeds';
+import { queryRegionalProbeMetrics, runScheduledGlobalpingBatch } from './providers/globalping';
 import {
   clampHistoryHours,
   createSimulatedHistoryResponse,
@@ -19,6 +20,14 @@ import {
   processAlertTransitions,
   resolveAlertConfig,
 } from './alerting';
+import {
+  buildBadgeResponse,
+  normalizeBadgeStyle,
+  queryBadgeData,
+  renderStatusBadgeSvg,
+  sanitizeBadgeLabel,
+} from './badge';
+import { handleMcpRequest } from './mcp';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
 export type { OutageDto } from './app/outage.models';
@@ -46,6 +55,7 @@ export interface Env {
   NTFY_TOPIC_URL?: string;
   ALERT_SERVICE_ALLOWLIST?: string;
   ALERT_COOLDOWN_SECONDS?: string;
+  GLOBALPING_API_TOKEN?: string;
   DB?: D1Database;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
@@ -81,19 +91,28 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const origin = request.headers.get('Origin') || '*';
 
+    const url = new URL(request.url);
+
     // Handle CORS preflight
     if (request.method === 'OPTIONS') {
+      const isMcp = url.pathname === '/mcp';
       return new Response(null, {
         headers: {
           'Access-Control-Allow-Origin': origin,
-          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Methods': isMcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': isMcp
+            ? 'Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
+            : 'Content-Type, Authorization',
           'Access-Control-Max-Age': '86400',
         },
       });
     }
 
-    const url = new URL(request.url);
+    // MCP Streamable HTTP endpoint (read-only)
+    if (url.pathname === '/mcp') {
+      const response = await handleMcpRequest(request, env.DB);
+      return addCorsHeaders(response, origin, { mcp: true });
+    }
 
     // API Routing
     if (url.pathname === '/api/outages') {
@@ -104,6 +123,16 @@ export default {
 
     if (url.pathname === '/api/history' && request.method === 'GET') {
       const response = await handleGetHistory(env, url);
+      return addCorsHeaders(response, origin);
+    }
+
+    if (url.pathname.startsWith('/api/badge/') && url.pathname.endsWith('.svg') && request.method === 'GET') {
+      const response = await handleGetBadge(env, url);
+      return addCorsHeaders(response, origin);
+    }
+
+    if (url.pathname === '/api/regional-latency' && request.method === 'GET') {
+      const response = await handleGetRegionalLatency(env, url);
       return addCorsHeaders(response, origin);
     }
 
@@ -147,7 +176,6 @@ export default {
           : null;
 
         await recordOutageSnapshots(db, result.outages, result.provider, nowMs);
-
         if (alertsEnabled && previousStatuses) {
           try {
             await processAlertTransitions(
@@ -162,6 +190,14 @@ export default {
             console.error('Alert webhook processing failed (cron continues):', alertErr);
           }
         }
+        try {
+          await runScheduledGlobalpingBatch(db, {
+            apiToken: env.GLOBALPING_API_TOKEN,
+            scheduledTimeMs: nowMs,
+          });
+        } catch (gpErr) {
+          console.warn('Scheduled Globalping batch failed (cron continues):', gpErr);
+        }
       } catch (err) {
         console.error('Scheduled history ingestion failed:', err);
       }
@@ -174,11 +210,16 @@ export default {
   },
 };
 
-function addCorsHeaders(response: Response, origin: string): Response {
+function addCorsHeaders(response: Response, origin: string, options?: { mcp?: boolean }): Response {
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  headers.set('Access-Control-Allow-Methods', options?.mcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS');
+  headers.set(
+    'Access-Control-Allow-Headers',
+    options?.mcp
+      ? 'Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
+      : 'Content-Type, Authorization',
+  );
   headers.set(
     'Access-Control-Expose-Headers',
     'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
@@ -347,6 +388,76 @@ async function fetchLiveOutagesForIngestion(
   }
 }
 
+async function handleGetBadge(env: Env, url: URL): Promise<Response> {
+  const rawSlug = url.pathname.slice('/api/badge/'.length, -'.svg'.length);
+  const style = normalizeBadgeStyle(url.searchParams.get('style'));
+  const customLabel = url.searchParams.get('label');
+
+  let serviceId: string;
+  try {
+    serviceId = decodeURIComponent(rawSlug).trim();
+  } catch {
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, 'syntinel'),
+      status: 'unknown',
+      message: 'unknown',
+      style,
+    });
+    return buildBadgeResponse(svg);
+  }
+
+  if (!serviceId) {
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, 'syntinel'),
+      status: 'unknown',
+      message: 'unknown',
+      style,
+    });
+    return buildBadgeResponse(svg);
+  }
+
+  try {
+    const badge = await queryBadgeData(env.DB, serviceId);
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, badge.label),
+      status: badge.status,
+      message: badge.message,
+      style,
+    });
+    return buildBadgeResponse(svg);
+  } catch (err) {
+    console.error('Failed to query badge status from D1:', err);
+    const fallbackLabel = serviceId.toLowerCase() === 'global' ? 'syntinel' : serviceId;
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, fallbackLabel),
+      status: 'unknown',
+      message: 'unknown',
+      style,
+    });
+    return buildBadgeResponse(svg);
+  }
+}
+
+async function handleGetRegionalLatency(env: Env, url: URL): Promise<Response> {
+  const serviceId = url.searchParams.get('service')?.trim() || null;
+  if (!env.DB) {
+    return new Response(JSON.stringify({ mode: 'unavailable', metrics: [] }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+  }
+  try {
+    const metrics = await queryRegionalProbeMetrics(env.DB, serviceId);
+    return new Response(JSON.stringify({ mode: metrics.length > 0 ? 'live' : 'empty', metrics }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+  } catch (err) {
+    console.warn('Failed to query regional probe metrics:', err);
+    return new Response(JSON.stringify({ mode: 'unavailable', metrics: [] }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+  }
+}
+
 async function handleGetHistory(env: Env, url: URL): Promise<Response> {
   const simulateParam = url.searchParams.get('simulate') || 'none';
   const serviceId = url.searchParams.get('service')?.trim() || null;
@@ -362,6 +473,14 @@ async function handleGetHistory(env: Env, url: URL): Promise<Response> {
 
   try {
     const history = await queryServiceHistory(env.DB, { serviceId, hours });
+    try {
+      const regionalLatency = await queryRegionalProbeMetrics(env.DB, serviceId);
+      if (regionalLatency.length > 0) {
+        history.regionalLatency = regionalLatency;
+      }
+    } catch (err) {
+      console.warn('Regional latency lookup unavailable, falling back to feed TTFB:', err);
+    }
     return buildHistoryJsonResponse(history);
   } catch (err) {
     console.error('Failed to query service history from D1, falling back to simulated mode:', err);

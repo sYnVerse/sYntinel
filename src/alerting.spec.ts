@@ -232,9 +232,9 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
 
   it('dispatches to all configured providers, persists alert state, and isolates delivery failures', async () => {
     fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('discord.com')) return new Response('rate limited', { status: 429 });
-      if (url.includes('hooks.slack.com')) throw new Error('network error');
+      const host = new URL(String(input)).hostname;
+      if (host === 'discord.com') return new Response('rate limited', { status: 429 });
+      if (host === 'hooks.slack.com') throw new Error('network error');
       return new Response('ok', { status: 200 }); // ntfy succeeds
     });
 
@@ -261,8 +261,8 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
 
   it('does not fail scheduled Cron run when webhook delivery fails', async () => {
     fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('api.pingdom.com')) {
+      const host = new URL(String(input)).hostname;
+      if (host === 'api.pingdom.com') {
         return new Response(
           JSON.stringify({
             checks: [{ id: 1, name: 'GitHub', status: 'down', lastresponsetime: 5000 }],
