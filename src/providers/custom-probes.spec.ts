@@ -138,11 +138,11 @@ describe('Custom self-hosted HTTP probes (src/providers/custom-probes.ts)', () =
 
   it('persists custom probe results alongside third-party snapshots during scheduled Cron Trigger', async () => {
     fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('synx.christran.io')) {
+      const host = new URL(String(input)).hostname;
+      if (host === 'synx.christran.io') {
         return new Response('ok', { status: 200 });
       }
-      if (url.includes('api.pingdom.com')) {
+      if (host === 'api.pingdom.com') {
         return new Response(
           JSON.stringify({
             checks: [

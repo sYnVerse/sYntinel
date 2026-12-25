@@ -16,7 +16,18 @@ import {
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import type { GlobeOutagePoint } from '../outage.models';
+import {
+  ALL_OUTAGE_CATEGORIES,
+  OUTAGE_STATUS_FILTERS,
+  computeMyStackSummary,
+  filterOutages,
+  hasActiveOutageFilters,
+  type MyStackSummary,
+  type OutageCategory,
+  type OutageStatusFilter,
+} from '../outage-filters';
 import type {
+  RegionalProbeMetricDto,
   ServiceHistoryResponseDto,
   StatusTransitionDto,
   UptimeBucketStatus,
@@ -53,6 +64,14 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
   @Input() dataLoaded = false;
   @Input() apiMode: 'live' | 'simulated' | 'loading' | 'unavailable' = 'loading';
   @Input() apiProvider = 'loading';
+  @Input() searchQuery = '';
+  @Input() statusFilters: ReadonlySet<OutageStatusFilter> = new Set();
+  @Input() categoryFilters: ReadonlySet<OutageCategory> = new Set();
+  @Input() myStackOnly = false;
+  @Input() pinnedIds: ReadonlySet<string> = new Set();
+
+  readonly statusFilterOptions = OUTAGE_STATUS_FILTERS;
+  readonly categoryFilterOptions = ALL_OUTAGE_CATEGORIES;
 
   get appMode(): 'live' | 'simulated' | 'loading' | 'unavailable' {
     return this.apiMode;
@@ -86,6 +105,12 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
   @Output() simulationChange = new EventEmitter<string>();
   @Output() resizeActiveChange = new EventEmitter<boolean>();
   @Output() layoutWidthPxChange = new EventEmitter<number>();
+  @Output() searchQueryChange = new EventEmitter<string>();
+  @Output() statusFilterToggle = new EventEmitter<OutageStatusFilter>();
+  @Output() categoryFilterToggle = new EventEmitter<OutageCategory>();
+  @Output() myStackOnlyChange = new EventEmitter<boolean>();
+  @Output() pinToggle = new EventEmitter<string>();
+  @Output() clearFilters = new EventEmitter<void>();
 
   @ViewChild('panelRef', { read: ElementRef })
   panelRef?: ElementRef<HTMLElement>;
@@ -121,6 +146,63 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     if (this.isMyService(outage)) return 'My Services';
     if (outage.platform === 'simulated') return 'Simulated';
     return outage.platform.toUpperCase();
+  }
+
+  get filtersActive(): boolean {
+    return hasActiveOutageFilters({
+      search: this.searchQuery,
+      statuses: this.statusFilters,
+      categories: this.categoryFilters,
+      myStackOnly: this.myStackOnly,
+    });
+  }
+
+  get myStackSummary(): MyStackSummary {
+    return computeMyStackSummary(this.allOutages, this.pinnedIds);
+  }
+
+  get filteredBrowseOutages(): GlobeOutagePoint[] {
+    return filterOutages(this.sortedBrowseOutages, {
+      search: this.searchQuery,
+      statuses: this.statusFilters,
+      categories: this.categoryFilters,
+      myStackOnly: this.myStackOnly,
+      pinnedIds: this.pinnedIds,
+    });
+  }
+
+  onSearchInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.searchQueryChange.emit(value);
+  }
+
+  onClearSearch(): void {
+    this.searchQueryChange.emit('');
+  }
+
+  toggleStatusFilter(status: OutageStatusFilter): void {
+    this.statusFilterToggle.emit(status);
+  }
+
+  toggleCategoryFilter(category: OutageCategory): void {
+    this.categoryFilterToggle.emit(category);
+  }
+
+  toggleMyStackOnly(): void {
+    this.myStackOnlyChange.emit(!this.myStackOnly);
+  }
+
+  onPinClick(event: MouseEvent, serviceId: string): void {
+    event.stopPropagation();
+    this.pinToggle.emit(serviceId);
+  }
+
+  isPinned(serviceId: string): boolean {
+    return this.pinnedIds.has(serviceId);
+  }
+
+  onClearAllFilters(): void {
+    this.clearFilters.emit();
   }
 
   get sortedBrowseOutages(): GlobeOutagePoint[] {
@@ -247,6 +329,11 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
 
   get liveTransitions(): StatusTransitionDto[] {
     return this.hasLiveHistory && this.serviceHistory ? this.serviceHistory.transitions : [];
+  }
+
+  get regionalLatencyMetrics(): RegionalProbeMetricDto[] {
+    const metrics = this.hasLiveHistory ? this.serviceHistory?.regionalLatency : undefined;
+    return Array.isArray(metrics) ? metrics : [];
   }
 
   formatTransitionTime(epochMs: number): string {
