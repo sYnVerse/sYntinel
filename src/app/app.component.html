@@ -365,6 +365,24 @@
                   <span class="focus-fleet-count focus-fleet-count--down">Down {{ focusFleetCounts.down }}</span>
                 </div>
               </div>
+
+              @if (focusRegionalLatency.length > 0) {
+                <div class="focus-regional-latency" data-testid="focus-regional-latency">
+                  <span class="focus-sla-stat__label">Regional Latency (Globalping)</span>
+                  <div class="focus-regional-grid">
+                    @for (m of focusRegionalLatency; track m.serviceId + ':' + m.region) {
+                      <div class="focus-regional-pill" [attr.data-region-status]="m.status">
+                        <span class="focus-regional-pill__region">{{ m.region }}</span>
+                        <span class="focus-regional-pill__rtt">{{ m.rttMs !== null ? (m.rttMs | number) + ' ms' : 'N/A' }}</span>
+                      </div>
+                    }
+                  </div>
+                </div>
+              } @else {
+                <div class="focus-regional-fallback" data-testid="focus-regional-fallback">
+                  Regional probes unavailable — displaying feed TTFB
+                </div>
+              }
             </div>
 
             <!-- Active Incident Context Banner -->
@@ -536,6 +554,7 @@
     [currentSimulation]="currentSimulation"
     [initialOutageQuery]="initialOutageQuery"
     [networkLayers]="networkLayers"
+    [visibleMarkerIds]="visibleGlobeMarkerIds"
     (outageSelected)="onOutageSelected($event)"
     (outagesCatalogChange)="onOutagesCatalog($event)"
   />
@@ -651,6 +670,17 @@
     [dataLoaded]="dataLoaded"
     [apiMode]="apiMode"
     [apiProvider]="apiProvider"
+    [searchQuery]="searchQuery"
+    [statusFilters]="statusFilters"
+    [categoryFilters]="categoryFilters"
+    [myStackOnly]="myStackOnly"
+    [pinnedIds]="pinnedServiceIds"
+    (searchQueryChange)="onSearchQueryChange($event)"
+    (statusFilterToggle)="onToggleStatusFilter($event)"
+    (categoryFilterToggle)="onToggleCategoryFilter($event)"
+    (myStackOnlyChange)="onMyStackOnlyChange($event)"
+    (pinToggle)="onPinServiceToggle($event)"
+    (clearFilters)="onClearOutageFilters()"
     (simulationChange)="onSimulationChange($event)"
     (closing)="onSidebarClosing()"
     (closed)="onSidebarClosed()"

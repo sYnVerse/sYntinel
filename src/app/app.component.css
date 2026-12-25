@@ -1268,6 +1268,58 @@
   color: #f87171;
 }
 
+.focus-regional-latency {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.focus-regional-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.focus-regional-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.28rem 0.48rem;
+  border-radius: 0.4rem;
+  background: rgba(15, 23, 36, 0.55);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.58rem;
+}
+
+.focus-regional-pill[data-region-status="degraded"] {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.focus-regional-pill[data-region-status="failed"] {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.focus-regional-pill__region {
+  color: rgba(148, 163, 184, 0.85);
+  font-weight: 700;
+}
+
+.focus-regional-pill__rtt {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.focus-regional-fallback {
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.54rem;
+  color: rgba(148, 163, 184, 0.65);
+}
+
 /* Active Incident Context Banner */
 .focus-incident-banner {
   grid-column: 1 / -1;

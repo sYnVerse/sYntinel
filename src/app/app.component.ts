@@ -18,6 +18,7 @@ import {
   type GlobeNetworkLayers,
 } from './globe-view/network-layers';
 import type {
+  RegionalProbeMetricDto,
   ServiceHistoryResponseDto,
   ServiceStatus,
   StatusTransitionDto,
@@ -30,6 +31,14 @@ import {
   formatUtcTime,
 } from './history.service';
 import type { GlobeOutagePoint } from './outage.models';
+import {
+  filterOutages,
+  hasActiveOutageFilters,
+  loadMyStackIds,
+  saveMyStackIds,
+  type OutageCategory,
+  type OutageStatusFilter,
+} from './outage-filters';
 import { OutageSidebarComponent } from './outage-sidebar/outage-sidebar.component';
 
 /**
@@ -378,6 +387,13 @@ export class AppComponent implements OnInit, OnDestroy {
     };
   }
 
+  get focusRegionalLatency(): RegionalProbeMetricDto[] {
+    if (!this.hasFocusLiveHistory || !this.focusHistory?.regionalLatency) {
+      return [];
+    }
+    return this.focusHistory.regionalLatency.slice(0, 6);
+  }
+
   get focusFleetCounts(): {
     up: number;
     degraded: number;
@@ -633,6 +649,82 @@ export class AppComponent implements OnInit, OnDestroy {
 
   selectedOutage: GlobeOutagePoint | null = null;
   allOutages: GlobeOutagePoint[] = [];
+
+  searchQuery = '';
+  statusFilters = new Set<OutageStatusFilter>();
+  categoryFilters = new Set<OutageCategory>();
+  myStackOnly = false;
+  pinnedServiceIds = loadMyStackIds();
+  visibleGlobeMarkerIds: ReadonlySet<string> | null = null;
+
+  get filteredOutages(): GlobeOutagePoint[] {
+    return filterOutages(this.allOutages, {
+      search: this.searchQuery,
+      statuses: this.statusFilters,
+      categories: this.categoryFilters,
+      myStackOnly: this.myStackOnly,
+      pinnedIds: this.pinnedServiceIds,
+    });
+  }
+
+  private recomputeVisibleGlobeMarkerIds(): void {
+    if (
+      !hasActiveOutageFilters({
+        search: this.searchQuery,
+        statuses: this.statusFilters,
+        categories: this.categoryFilters,
+        myStackOnly: this.myStackOnly,
+      })
+    ) {
+      this.visibleGlobeMarkerIds = null;
+      return;
+    }
+    this.visibleGlobeMarkerIds = new Set(this.filteredOutages.map((o) => o.markerId));
+  }
+
+  onSearchQueryChange(query: string): void {
+    this.searchQuery = query;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onToggleStatusFilter(status: OutageStatusFilter): void {
+    const next = new Set(this.statusFilters);
+    if (next.has(status)) next.delete(status);
+    else next.add(status);
+    this.statusFilters = next;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onToggleCategoryFilter(category: OutageCategory): void {
+    const next = new Set(this.categoryFilters);
+    if (next.has(category)) next.delete(category);
+    else next.add(category);
+    this.categoryFilters = next;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onMyStackOnlyChange(enabled: boolean): void {
+    this.myStackOnly = enabled;
+    this.recomputeVisibleGlobeMarkerIds();
+    this.cdr.markForCheck();
+  }
+
+  onPinServiceToggle(serviceId: string): void {
+    const next = new Set(this.pinnedServiceIds);
+    if (next.has(serviceId)) next.delete(serviceId);
+    else next.add(serviceId);
+    this.pinnedServiceIds = next;
+    saveMyStackIds(next);
+    this.recomputeVisibleGlobeMarkerIds();
+  }
+
+  onClearOutageFilters(): void {
+    this.searchQuery = '';
+    this.statusFilters = new Set();
+    this.categoryFilters = new Set();
+    this.myStackOnly = false;
+    this.recomputeVisibleGlobeMarkerIds();
+  }
   
   private sidebarExplicitOpen = false;
   private panelCloseAnimationStarted = false;
@@ -769,6 +861,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.apiMode = event.mode;
     this.apiProvider = event.provider;
     this.dataLoaded = true;
+    this.recomputeVisibleGlobeMarkerIds();
     
     // Maintain selection reference if outages list refreshes
     let fallbackSelected = false;
