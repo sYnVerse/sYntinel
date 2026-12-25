@@ -3,6 +3,8 @@
 
 # PINGDOM_API_KEY=your_pingdom_bearer_token
 # STATUSGATOR_API_KEY=your_statusgator_bearer_token
+# Optional JSON array of custom self-hosted HTTP/HTTPS probes (Personal NOC Mode):
+# CUSTOM_PROBES_JSON=[{"id":"synx","name":"synx.christran.io","url":"https://synx.christran.io"},{"id":"christran","name":"christran.io","url":"https://christran.io"},{"id":"apk","name":"apk.christran.io","url":"https://apk.christran.io"}]
 # Optional state-change alerting webhooks (set as Wrangler secrets in production):
 # DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
 # SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...

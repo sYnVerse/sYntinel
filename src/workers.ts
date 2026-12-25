@@ -5,6 +5,7 @@ import {
 } from './geolocation';
 import { getLogoForName, getThumbnailUrl, statusToColor } from './providers/icons';
 import { fetchPublicFeeds } from './providers/public-feeds';
+import { fetchCustomProbes } from './providers/custom-probes';
 import { queryRegionalProbeMetrics, runScheduledGlobalpingBatch } from './providers/globalping';
 import {
   clampHistoryHours,
@@ -50,6 +51,7 @@ export interface Env {
   PINGDOM_API_TOKEN?: string;
   STATUSGATOR_API_KEY?: string;
   STATUSGATOR_API_TOKEN?: string;
+  CUSTOM_PROBES_JSON?: string;
   DISCORD_WEBHOOK_URL?: string;
   SLACK_WEBHOOK_URL?: string;
   NTFY_TOPIC_URL?: string;
@@ -157,15 +159,25 @@ export default {
     const db = env.DB;
     const ingestionTask = (async () => {
       try {
-        const result = await fetchLiveOutagesForIngestion(env);
-        if (!result || result.outages.length === 0) {
-          console.warn('Scheduled history ingestion skipped: no live outages returned.');
-          return;
-        }
         const nowMs =
           typeof controller?.scheduledTime === 'number' && Number.isFinite(controller.scheduledTime)
             ? controller.scheduledTime
             : Date.now();
+        const [feedsOutcome, probesOutcome] = await Promise.allSettled([
+          fetchLiveOutagesForIngestion(env),
+          fetchCustomProbes(env.CUSTOM_PROBES_JSON, nowMs),
+        ]);
+        const result = feedsOutcome.status === 'fulfilled' ? feedsOutcome.value : null;
+        const customProbes = probesOutcome.status === 'fulfilled' ? probesOutcome.value : [];
+        if (probesOutcome.status === 'rejected') {
+          console.warn('Scheduled custom probes failed:', probesOutcome.reason);
+        }
+        const combined = [...(result?.outages ?? []), ...customProbes];
+        if (combined.length === 0) {
+          console.warn('Scheduled history ingestion skipped: no live outages returned.');
+          return;
+        }
+        const provider = result?.provider ?? 'custom';
         const alertConfig = resolveAlertConfig(env);
         const alertsEnabled = hasConfiguredWebhook(alertConfig);
         const previousStatuses = alertsEnabled
@@ -175,14 +187,14 @@ export default {
             })
           : null;
 
-        await recordOutageSnapshots(db, result.outages, result.provider, nowMs);
+        await recordOutageSnapshots(db, combined, provider, nowMs);
         if (alertsEnabled && previousStatuses) {
           try {
             await processAlertTransitions(
               db,
               previousStatuses,
-              result.outages,
-              result.provider,
+              combined,
+              provider,
               alertConfig,
               nowMs,
             );
@@ -490,6 +502,69 @@ async function handleGetHistory(env: Env, url: URL): Promise<Response> {
   }
 }
 
+async function fetchCachedCustomProbes(
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<OutageDto[]> {
+  if (!env.CUSTOM_PROBES_JSON?.trim()) {
+    return [];
+  }
+  const cache = getDefaultCache();
+  const cacheKey = new Request('https://syntinel.internal/api/outages/custom-probes', {
+    method: 'GET',
+  });
+
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const parsed = (await cached.json()) as OutageDto[];
+        if (Array.isArray(parsed)) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('Custom probes cache.match failed:', err);
+    }
+  }
+
+  const probes = await fetchCustomProbes(env.CUSTOM_PROBES_JSON);
+  if (cache && probes.length > 0) {
+    const res = new Response(JSON.stringify(probes), {
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': `public, max-age=${PUBLIC_FEEDS_CACHE_TTL_SECONDS}`,
+      },
+    });
+    try {
+      const putPromise = cache.put(cacheKey, res).catch((err) => {
+        console.warn('Custom probes cache.put failed:', err);
+      });
+      if (typeof ctx?.waitUntil === 'function') {
+        ctx.waitUntil(putPromise);
+      }
+    } catch (err) {
+      console.warn('Custom probes cache.put failed:', err);
+    }
+  }
+  return probes;
+}
+
+function mergeCustomProbesIntoResponse(response: Response, customProbes: OutageDto[]): Response | Promise<Response> {
+  if (customProbes.length === 0) {
+    return response;
+  }
+  return (async () => {
+    const existing = (await response.json()) as OutageDto[];
+    const merged = [...(Array.isArray(existing) ? existing : []), ...customProbes];
+    return new Response(JSON.stringify(merged), {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  })();
+}
+
 async function handleGetOutages(
   env: Env,
   simulateParam: string,
@@ -500,26 +575,39 @@ async function handleGetOutages(
     return buildJsonResponse(generateSimulatedOutages(simulateParam), 'simulated', 'simulated');
   }
 
+  const customProbesPromise = fetchCachedCustomProbes(env, ctx).catch((err) => {
+    console.warn('Custom probes fetch failed:', err);
+    return [] as OutageDto[];
+  });
+
   // 2. Paid monitoring providers if credentials are configured
   const credentials = resolveMonitoringCredentials(env);
   if (credentials.pingdom) {
     try {
-      const outages = await fetchPingdomOutages(credentials.pingdom);
-      if (outages.length > 0) {
-        scheduleWarmSeed(env, ctx, async () => ({ outages, provider: 'pingdom' }));
+      const [outages, customProbes] = await Promise.all([
+        fetchPingdomOutages(credentials.pingdom),
+        customProbesPromise,
+      ]);
+      const combined = [...outages, ...customProbes];
+      if (combined.length > 0) {
+        scheduleWarmSeed(env, ctx, async () => ({ outages: combined, provider: 'pingdom' }));
       }
-      return buildJsonResponse(outages, 'live', 'pingdom');
+      return buildJsonResponse(combined, 'live', 'pingdom');
     } catch (err) {
       console.error('Failed to fetch Pingdom outages, falling back:', err);
     }
   }
   if (credentials.statusGator) {
     try {
-      const outages = await fetchStatusGatorOutages(credentials.statusGator);
-      if (outages.length > 0) {
-        scheduleWarmSeed(env, ctx, async () => ({ outages, provider: 'statusgator' }));
+      const [outages, customProbes] = await Promise.all([
+        fetchStatusGatorOutages(credentials.statusGator),
+        customProbesPromise,
+      ]);
+      const combined = [...outages, ...customProbes];
+      if (combined.length > 0) {
+        scheduleWarmSeed(env, ctx, async () => ({ outages: combined, provider: 'statusgator' }));
       }
-      return buildJsonResponse(outages, 'live', 'statusgator');
+      return buildJsonResponse(combined, 'live', 'statusgator');
     } catch (err) {
       console.error('Failed to fetch StatusGator outages, falling back to public feeds:', err);
     }
@@ -527,12 +615,16 @@ async function handleGetOutages(
 
   // 3. Free live public feeds (Statuspage v2 + GCP Status + IODA), edge-cached for 60s
   try {
-    const { response, outages } = await fetchCachedPublicFeeds(ctx);
+    const [{ response, outages }, customProbes] = await Promise.all([
+      fetchCachedPublicFeeds(ctx),
+      customProbesPromise,
+    ]);
     const provider = response.headers.get('X-sYntinel-Provider') || 'public-feeds';
     if (provider !== 'simulated') {
       if (outages) {
-        if (outages.length > 0) {
-          scheduleWarmSeed(env, ctx, async () => ({ outages, provider }));
+        const combined = [...outages, ...customProbes];
+        if (combined.length > 0) {
+          scheduleWarmSeed(env, ctx, async () => ({ outages: combined, provider }));
         }
       } else if (shouldCheckWarmSeed(env)) {
         let consumed = false;
@@ -546,13 +638,13 @@ async function handleGetOutages(
             if (!Array.isArray(parsed) || parsed.length === 0) {
               return null;
             }
-            return { outages: parsed, provider };
+            return { outages: [...parsed, ...customProbes], provider };
           },
           () => (!consumed ? cloned.body?.cancel() : undefined),
         );
       }
     }
-    return response;
+    return await mergeCustomProbesIntoResponse(response, customProbes);
   } catch (err) {
     console.error('Failed to fetch public feeds, falling back to simulation:', err);
     return buildJsonResponse(generateSimulatedOutages('none'), 'simulated', 'simulated');

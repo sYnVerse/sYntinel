@@ -134,6 +134,20 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     return active === 0 ? 'All systems operational' : (active === 1 ? '1 active incident' : `${active} active incidents`);
   }
 
+  get myServicesCount(): number {
+    return this.allOutages.filter((o) => this.isMyService(o)).length;
+  }
+
+  isMyService(outage: GlobeOutagePoint): boolean {
+    return outage.platform === 'custom' || outage.category === 'My Services';
+  }
+
+  platformTagLabel(outage: GlobeOutagePoint): string {
+    if (this.isMyService(outage)) return 'My Services';
+    if (outage.platform === 'simulated') return 'Simulated';
+    return outage.platform.toUpperCase();
+  }
+
   get filtersActive(): boolean {
     return hasActiveOutageFilters({
       search: this.searchQuery,
