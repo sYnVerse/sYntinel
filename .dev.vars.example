@@ -15,3 +15,8 @@
 # ALERT_COOLDOWN_SECONDS=600
 # Optional Globalping API token for higher multi-region probe rate limits:
 # GLOBALPING_API_TOKEN=your_globalping_token
+# Optional Sentry error & performance monitoring (Cloudflare Worker):
+# SENTRY_DSN=https://<key>@o<orgId>.ingest.us.sentry.io/<projectId>
+# SENTRY_ENVIRONMENT=development
+# Build-time Sentry browser DSN (injected by scripts/build-prod.mjs; alias: SENTRY_DSN_FRONTEND):
+# SYNTINEL_FRONTEND_SENTRY_DSN=https://<key>@o<orgId>.ingest.us.sentry.io/<projectId>

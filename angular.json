@@ -69,6 +69,14 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "sourcemaps": {
+              "sourceMap": {
+                "scripts": true,
+                "styles": false,
+                "hidden": true,
+                "vendor": false
+              }
             }
           },
           "defaultConfiguration": "production"

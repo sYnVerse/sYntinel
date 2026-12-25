@@ -5,4 +5,9 @@ export const environment = {
    * `/api/outages` — dev: proxied to Wrangler dev (`proxy.conf.json`); prod: same path.
    */
   outagesUrl: '/api/outages',
+
+  /** Sentry browser DSN (leave empty in committed config to avoid unintended events in CI/E2E). */
+  sentryDsn: '',
+  sentryEnvironment: 'development',
+  sentryTracesSampleRate: 1.0,
 };
