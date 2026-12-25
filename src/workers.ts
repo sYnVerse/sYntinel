@@ -14,6 +14,13 @@ import {
   recordOutageSnapshots,
   type D1Database,
 } from './history';
+import {
+  buildBadgeResponse,
+  normalizeBadgeStyle,
+  queryBadgeData,
+  renderStatusBadgeSvg,
+  sanitizeBadgeLabel,
+} from './badge';
 import { handleMcpRequest } from './mcp';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
@@ -105,6 +112,11 @@ export default {
 
     if (url.pathname === '/api/history' && request.method === 'GET') {
       const response = await handleGetHistory(env, url);
+      return addCorsHeaders(response, origin);
+    }
+
+    if (url.pathname.startsWith('/api/badge/') && url.pathname.endsWith('.svg') && request.method === 'GET') {
+      const response = await handleGetBadge(env, url);
       return addCorsHeaders(response, origin);
     }
 
@@ -339,6 +351,56 @@ async function fetchLiveOutagesForIngestion(
   } catch (err) {
     console.error('Failed to fetch public feeds for history ingestion:', err);
     return null;
+  }
+}
+
+async function handleGetBadge(env: Env, url: URL): Promise<Response> {
+  const rawSlug = url.pathname.slice('/api/badge/'.length, -'.svg'.length);
+  const style = normalizeBadgeStyle(url.searchParams.get('style'));
+  const customLabel = url.searchParams.get('label');
+
+  let serviceId: string;
+  try {
+    serviceId = decodeURIComponent(rawSlug).trim();
+  } catch {
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, 'syntinel'),
+      status: 'unknown',
+      message: 'unknown',
+      style,
+    });
+    return buildBadgeResponse(svg);
+  }
+
+  if (!serviceId) {
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, 'syntinel'),
+      status: 'unknown',
+      message: 'unknown',
+      style,
+    });
+    return buildBadgeResponse(svg);
+  }
+
+  try {
+    const badge = await queryBadgeData(env.DB, serviceId);
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, badge.label),
+      status: badge.status,
+      message: badge.message,
+      style,
+    });
+    return buildBadgeResponse(svg);
+  } catch (err) {
+    console.error('Failed to query badge status from D1:', err);
+    const fallbackLabel = serviceId.toLowerCase() === 'global' ? 'syntinel' : serviceId;
+    const svg = renderStatusBadgeSvg({
+      label: sanitizeBadgeLabel(customLabel, fallbackLabel),
+      status: 'unknown',
+      message: 'unknown',
+      style,
+    });
+    return buildBadgeResponse(svg);
   }
 }
 

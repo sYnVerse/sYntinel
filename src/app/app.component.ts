@@ -82,6 +82,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly historyService = inject(HistoryService);
   private focusTransitionClearId: ReturnType<typeof setTimeout> | null = null;
   private focusRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
+  private badgeCopyResetId: ReturnType<typeof setTimeout> | null = null;
   private portableUiMql: MediaQueryList | null = null;
   private focusHistoryAbortController: AbortController | null = null;
   private focusHistoryRequestSeq = 0;
@@ -90,6 +91,7 @@ export class AppComponent implements OnInit, OnDestroy {
   focusHours: FocusTimeframeHours = 24;
   focusScope: FocusScope = 'service';
   focusLogSeverity: FocusLogSeverityFilter = 'all';
+  badgeCopied = false;
 
   readonly focusTimeframeOptions: ReadonlyArray<{ hours: FocusTimeframeHours; label: string }> = [
     { hours: 1, label: '1h' },
@@ -632,6 +634,72 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
+  get focusBadgeServiceSlug(): string {
+    return this.effectiveFocusScope === 'service' && this.selectedOutage
+      ? this.selectedOutage.id
+      : 'global';
+  }
+
+  get focusBadgeMarkdown(): string {
+    const slug = this.focusBadgeServiceSlug;
+    const isGlobal = slug === 'global';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://syntinel.christran.io';
+    const badgeUrl = `${origin}/api/badge/${encodeURIComponent(slug)}.svg`;
+    const alt = isGlobal
+      ? 'sYntinel global status'
+      : `sYntinel ${this.selectedOutage?.title ?? slug} status`;
+    const targetUrl = isGlobal
+      ? `${origin}/?focus=1`
+      : `${origin}/?outage=${encodeURIComponent(slug)}&focus=1`;
+    return `[![${alt}](${badgeUrl})](${targetUrl})`;
+  }
+
+  async copyBadgeMarkdown(): Promise<void> {
+    const markdown = this.focusBadgeMarkdown;
+    let copied = false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(markdown);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = markdown;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      this.badgeCopied = true;
+      if (this.badgeCopyResetId !== null) {
+        clearTimeout(this.badgeCopyResetId);
+      }
+      this.badgeCopyResetId = setTimeout(() => {
+        this.badgeCopied = false;
+        this.badgeCopyResetId = null;
+        this.cdr.markForCheck();
+      }, 2000);
+      this.cdr.markForCheck();
+    }
+  }
+
   ngOnDestroy(): void {
     this.stopFocusAutoRefresh();
     this.focusHistoryAbortController?.abort();
@@ -639,6 +707,10 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.focusTransitionClearId !== null) {
       clearTimeout(this.focusTransitionClearId);
       this.focusTransitionClearId = null;
+    }
+    if (this.badgeCopyResetId !== null) {
+      clearTimeout(this.badgeCopyResetId);
+      this.badgeCopyResetId = null;
     }
     this.portableUiMql?.removeEventListener('change', this.onPortableUiChange);
     this.portableUiMql = null;
