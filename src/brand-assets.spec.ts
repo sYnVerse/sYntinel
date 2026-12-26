@@ -19,25 +19,7 @@ const BUNDLE_FILES = [
   'manifest.webmanifest',
 ];
 
-interface PngNeighbors {
-  left: number;
-  up: number;
-  upLeft: number;
-}
-
-interface ScanlineByteContext extends PngNeighbors {
-  filter: number;
-  val: number;
-}
-
-interface ScanlineRowContext {
-  filter: number;
-  raw: Uint8Array;
-  rowStart: number;
-  rgba: Uint8Array;
-  rowOffset: number;
-  stride: number;
-}
+type UnfilterFn = (val: number, left: number, up: number, upLeft: number) => number;
 
 function concatChunks(chunks: Uint8Array[], totalLength: number): Uint8Array {
   const merged = new Uint8Array(totalLength);
@@ -69,7 +51,7 @@ function extractIdatPayload(buf: Uint8Array): Uint8Array {
   return concatChunks(chunks, totalLength);
 }
 
-function paethPredictor({ left, up, upLeft }: PngNeighbors): number {
+function paethPredictor(left: number, up: number, upLeft: number): number {
   const p = left + up - upLeft;
   const pa = Math.abs(p - left);
   const pb = Math.abs(p - up);
@@ -80,30 +62,29 @@ function paethPredictor({ left, up, upLeft }: PngNeighbors): number {
   return pb <= pc ? up : upLeft;
 }
 
-function unfilterScanlineByte(ctx: ScanlineByteContext): number {
-  if (ctx.filter === 1) {
-    return (ctx.val + ctx.left) & 0xff;
-  }
-  if (ctx.filter === 2) {
-    return (ctx.val + ctx.up) & 0xff;
-  }
-  if (ctx.filter === 3) {
-    return (ctx.val + ((ctx.left + ctx.up) >> 1)) & 0xff;
-  }
-  if (ctx.filter === 4) {
-    return (ctx.val + paethPredictor(ctx)) & 0xff;
-  }
-  return ctx.val;
-}
+const ROW_UNFILTERS: Record<number, UnfilterFn> = {
+  0: (val) => val,
+  1: (val, left) => (val + left) & 0xff,
+  2: (val, _left, up) => (val + up) & 0xff,
+  3: (val, left, up) => (val + ((left + up) >> 1)) & 0xff,
+  4: (val, left, up, upLeft) => (val + paethPredictor(left, up, upLeft)) & 0xff,
+};
 
-function unfilterRow(ctx: ScanlineRowContext): void {
-  const { filter, raw, rowStart, rgba, rowOffset, stride } = ctx;
-  const hasPrevRow = rowOffset > 0;
-  for (let x = 0; x < stride; x++) {
-    const left = x >= 4 ? rgba[rowOffset + x - 4] : 0;
-    const up = hasPrevRow ? rgba[rowOffset - stride + x] : 0;
-    const upLeft = hasPrevRow && x >= 4 ? rgba[rowOffset - stride + x - 4] : 0;
-    rgba[rowOffset + x] = unfilterScanlineByte({ filter, val: raw[rowStart + x], left, up, upLeft });
+function unfilterRow(
+  filter: number,
+  rawRow: Uint8Array,
+  outRow: Uint8Array,
+  prevRow: Uint8Array | null,
+): void {
+  const unfilter = ROW_UNFILTERS[filter];
+  if (!unfilter) {
+    throw new Error(`Unsupported PNG filter type: ${filter}`);
+  }
+  for (let x = 0; x < outRow.length; x++) {
+    const left = x >= 4 ? outRow[x - 4] : 0;
+    const up = prevRow ? prevRow[x] : 0;
+    const upLeft = prevRow && x >= 4 ? prevRow[x - 4] : 0;
+    outRow[x] = unfilter(rawRow[x], left, up, upLeft);
   }
 }
 
@@ -115,9 +96,12 @@ function decodePngRgba(filePath: string): { width: number; height: number; rgba:
   const raw = zlib.inflateSync(extractIdatPayload(buf));
   const stride = width * 4;
   const rgba = new Uint8Array(height * stride);
+  let prevRow: Uint8Array | null = null;
   for (let y = 0; y < height; y++) {
-    const rowStart = y * (stride + 1) + 1;
-    unfilterRow({ filter: raw[rowStart - 1], raw, rowStart, rgba, rowOffset: y * stride, stride });
+    const rawOffset = y * (stride + 1);
+    const outRow = rgba.subarray(y * stride, (y + 1) * stride);
+    unfilterRow(raw[rawOffset], raw.subarray(rawOffset + 1, rawOffset + 1 + stride), outRow, prevRow);
+    prevRow = outRow;
   }
   return { width, height, rgba };
 }
@@ -126,9 +110,13 @@ function assertOpaqueFullBleed(fileName: string, expectedSize: number): void {
   const { width, height, rgba } = decodePngRgba(path.join(PUBLIC_DIR, fileName));
   expect(width, `${fileName} width`).toBe(expectedSize);
   expect(height, `${fileName} height`).toBe(expectedSize);
+  let transparentPixels = 0;
   for (let i = 3; i < rgba.length; i += 4) {
-    expect(rgba[i], `${fileName} alpha byte ${i}`).toBe(255);
+    if (rgba[i] !== 255) {
+      transparentPixels++;
+    }
   }
+  expect(transparentPixels, `${fileName} non-opaque pixels`).toBe(0);
 }
 
 describe('sYntinel canonical brand bundle and SEO metadata', () => {
