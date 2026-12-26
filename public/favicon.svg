@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="sYntinel">
+  <defs>
+    <linearGradient id="syntinel-grad" x1="104" y1="104" x2="408" y2="408" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="50%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#22C55E"/>
+    </linearGradient>
+    <radialGradient id="syntinel-core-glow" cx="256" cy="256" r="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.24"/>
+      <stop offset="65%" stop-color="#2563EB" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="#0F172A"/>
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="8"/>
+  <!-- Subtle radar glow inside ring -->
+  <circle cx="256" cy="256" r="144" fill="url(#syntinel-core-glow)"/>
+  <!-- Radar sweep wedge trailing behind sweep line -->
+  <path d="M 256 256 L 256 116 A 140 140 0 0 1 355 157 Z" fill="#22C55E" fill-opacity="0.16"/>
+  <!-- Concentric inner radar rings -->
+  <circle cx="256" cy="256" r="102" fill="none" stroke="url(#syntinel-grad)" stroke-opacity="0.45" stroke-width="10"/>
+  <circle cx="256" cy="256" r="56" fill="none" stroke="url(#syntinel-grad)" stroke-opacity="0.6" stroke-width="10"/>
+  <!-- Signature blue-to-green outer gradient ring -->
+  <circle cx="256" cy="256" r="148" fill="none" stroke="url(#syntinel-grad)" stroke-width="32"/>
+  <!-- Diagonal radar sweep line and central core -->
+  <path d="M 256 256 L 358 154" fill="none" stroke="url(#syntinel-grad)" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="22" fill="url(#syntinel-grad)"/>
+  <circle cx="256" cy="256" r="9" fill="#DCFCE7"/>
+</svg>

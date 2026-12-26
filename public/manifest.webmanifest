@@ -3,19 +3,25 @@
   "short_name": "sYntinel",
   "description": "Real-time 3D global service outage and internet infrastructure map covering AWS, Azure, GCP, Google Workspace, Microsoft 365, and IODA anomalies.",
   "start_url": "/",
+  "theme_color": "#0B1021",
+  "background_color": "#0F172A",
+  "display": "standalone",
   "icons": [
     {
-      "src": "/android-chrome-192x192.png",
+      "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "/android-chrome-512x512.png",
+      "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png"
+    },
+    {
+      "src": "/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ],
-  "theme_color": "#000000",
-  "background_color": "#000000",
-  "display": "standalone"
+  ]
 }
