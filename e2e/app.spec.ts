@@ -125,12 +125,20 @@ test.describe('Application shell and mode indicators', () => {
     expect(llms.headers()['content-type']).toContain('text/plain');
     expect(await llms.text()).toContain('sYntinel');
 
-    const manifest = await request.get('/site.webmanifest');
+    const manifest = await request.get('/manifest.webmanifest');
     expect(manifest.status()).toBe(200);
     expect(manifest.headers()['content-type']).not.toContain('text/html');
     const manifestJson = await manifest.json();
     expect(manifestJson.start_url).toBe('/');
+    expect(manifestJson.theme_color).toBe('#0B1021');
+    expect(manifestJson.background_color).toBe('#0F172A');
     expect(typeof manifestJson.description).toBe('string');
+    expect(
+      manifestJson.icons.some(
+        (icon: { src: string; purpose?: string }) =>
+          icon.src === '/icon-512-maskable.png' && icon.purpose === 'maskable',
+      ),
+    ).toBe(true);
 
     const og = await request.get('/og-image.png');
     expect(og.status()).toBe(200);
