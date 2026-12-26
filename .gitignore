@@ -57,8 +57,3 @@ Thumbs.db
 /test-results/
 /playwright-report/
 /playwright/.cache/
-
-# Graphify
-graphify-out/cost.json
-graphify-out/cache
-graphify-out/*-*/
