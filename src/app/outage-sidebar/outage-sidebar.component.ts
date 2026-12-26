@@ -349,36 +349,64 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
 
   get timelineSummaryLabel(): string {
     if (this.hasLiveHistory) {
-      const pct = this.serviceHistory?.uptimePercent;
-      if (pct !== null && pct !== undefined) {
-        const formatted = Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
-        return `${formatted}% Uptime`;
-      }
+      return this.formatLiveSummaryLabel();
+    }
+    return this.formatSimulatedSummaryLabel();
+  }
+
+  private formatLiveSummaryLabel(): string {
+    const pct = this.serviceHistory?.uptimePercent;
+    if (pct === null || pct === undefined) {
       return 'Persisted History';
     }
+    const formatted = Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
+    return `${formatted}% Uptime`;
+  }
+
+  private formatSimulatedSummaryLabel(): string {
     const status = this.outage?.status;
     if (status === 'down') return 'Critical Failure';
-    if (status === 'degraded') return 'Degraded Performance';
-    return '100% Operational';
+    return status === 'degraded' ? 'Degraded Performance' : '100% Operational';
   }
 
   get timelineSummaryColor(): string {
     if (this.hasLiveHistory) {
-      const pct = this.serviceHistory?.uptimePercent;
-      if (pct !== null && pct !== undefined) {
-        if (pct < 95) return '#EF4444';
-        if (pct < 99.5) return '#F59E0B';
-      }
+      return this.getLiveSummaryColor();
+    }
+    return this.getSimulatedSummaryColor();
+  }
+
+  private getLiveSummaryColor(): string {
+    const pct = this.serviceHistory?.uptimePercent;
+    if (pct === null || pct === undefined) {
       return '#10B981';
     }
+    if (pct < 95) return '#EF4444';
+    return pct < 99.5 ? '#F59E0B' : '#10B981';
+  }
+
+  private getSimulatedSummaryColor(): string {
     const status = this.outage?.status;
     if (status === 'down') return '#EF4444';
-    if (status === 'degraded') return '#F59E0B';
-    return '#10B981';
+    return status === 'degraded' ? '#F59E0B' : '#10B981';
+  }
+
+  private get hasLiveBuckets(): boolean {
+    return Boolean(this.hasLiveHistory && this.serviceHistory?.buckets.length);
+  }
+
+  private simulatedCellStatus(status: UptimeBucketStatus, index: number): UptimeBucketStatus {
+    if (status === 'down') {
+      return index > 25 ? 'down' : 'up';
+    }
+    if (status === 'degraded') {
+      return index > 22 ? 'degraded' : 'up';
+    }
+    return 'up';
   }
 
   get timelineCells(): Array<{ status: UptimeBucketStatus; title: string }> {
-    if (this.hasLiveHistory && this.serviceHistory && this.serviceHistory.buckets.length > 0) {
+    if (this.hasLiveBuckets && this.serviceHistory) {
       return this.serviceHistory.buckets.map((bucket) => ({
         status: bucket.status,
         title: formatBucketTooltip(bucket),
@@ -387,16 +415,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
 
     const status = this.outage?.status ?? 'up';
     return Array.from({ length: OutageSidebarComponent.simulatedCellCount }, (_, index) => {
-      const cellStatus: UptimeBucketStatus =
-        status === 'down'
-          ? index > 25
-            ? 'down'
-            : 'up'
-          : status === 'degraded'
-            ? index > 22
-              ? 'degraded'
-              : 'up'
-            : 'up';
+      const cellStatus = this.simulatedCellStatus(status, index);
       return {
         status: cellStatus,
         title: `Simulated 24h window · ${cellStatus.toUpperCase()}`,
@@ -417,12 +436,32 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     return formatUtcTime(epochMs);
   }
 
+  private shouldRefreshHistory(changes: SimpleChanges): boolean {
+    return Boolean(changes['outage'] || changes['currentSimulation'] || changes['apiMode']);
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['outage']) {
       queueMicrotask(() => this.emitLayoutWidth());
     }
-    if (changes['outage'] || changes['currentSimulation'] || changes['apiMode']) {
+    if (this.shouldRefreshHistory(changes)) {
       this.refreshServiceHistory();
+    }
+  }
+
+  private get canFetchLiveHistory(): boolean {
+    return Boolean(this.outage?.id) && this.currentSimulation === 'none' && this.apiMode === 'live';
+  }
+
+  private isLiveHistoryResponse(
+    history: ServiceHistoryResponseDto | null,
+  ): history is ServiceHistoryResponseDto {
+    return Boolean(history && history.mode === 'live' && history.totalSamples > 0);
+  }
+
+  private resetHistoryIfServiceChanged(targetServiceId: string): void {
+    if (this.serviceHistory && this.serviceHistory.serviceId !== targetServiceId) {
+      this.serviceHistory = null;
     }
   }
 
@@ -431,7 +470,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     this.historyAbortController?.abort();
     this.historyAbortController = null;
 
-    if (!this.outage?.id || this.currentSimulation !== 'none' || this.apiMode !== 'live') {
+    if (!this.canFetchLiveHistory || !this.outage?.id) {
       this.serviceHistory = null;
       return;
     }
@@ -439,9 +478,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     const controller = new AbortController();
     this.historyAbortController = controller;
     const targetServiceId = this.outage.id;
-    if (this.serviceHistory && this.serviceHistory.serviceId !== targetServiceId) {
-      this.serviceHistory = null;
-    }
+    this.resetHistoryIfServiceChanged(targetServiceId);
 
     void this.historyService
       .fetchHistory({ serviceId: targetServiceId, hours: 24, signal: controller.signal })
@@ -449,11 +486,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
         if (seq !== this.historyRequestSeq || controller.signal.aborted) {
           return;
         }
-        if (history && history.mode === 'live' && history.totalSamples > 0) {
-          this.serviceHistory = history;
-        } else {
-          this.serviceHistory = null;
-        }
+        this.serviceHistory = this.isLiveHistoryResponse(history) ? history : null;
         this.cdr.markForCheck();
       });
   }

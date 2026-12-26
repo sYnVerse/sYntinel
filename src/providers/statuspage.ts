@@ -222,50 +222,157 @@ function mapIndicatorToStatus(indicator?: string): OutageStatus {
   return 'up';
 }
 
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isActiveIncident(item: unknown): item is StatuspageIncident {
+  if (!isObjectRecord(item)) return false;
+  const inc = item as StatuspageIncident;
+  if (inc.resolved_at) return false;
+  return !RESOLVED_INCIDENT_STATUSES.has(trimmedString(inc.status).toLowerCase());
+}
+
+function incidentTimestamp(inc: StatuspageIncident): number {
+  return Date.parse(inc.updated_at || inc.created_at || '') || 0;
+}
+
 function getLatestActiveIncident(incidents: unknown): StatuspageIncident | null {
   if (!Array.isArray(incidents)) {
     return null;
   }
-
-  const active = incidents.filter((item): item is StatuspageIncident => {
-    if (!item || typeof item !== 'object') return false;
-    const inc = item as StatuspageIncident;
-    if (inc.resolved_at) return false;
-    const status = typeof inc.status === 'string' ? inc.status.trim().toLowerCase() : '';
-    return !RESOLVED_INCIDENT_STATUSES.has(status);
-  });
-
+  const active = incidents.filter(isActiveIncident);
   if (active.length === 0) {
     return null;
   }
-
-  active.sort((a, b) => {
-    const timeA = Date.parse(a.updated_at || a.created_at || '') || 0;
-    const timeB = Date.parse(b.updated_at || b.created_at || '') || 0;
-    return timeB - timeA;
-  });
-
+  active.sort((a, b) => incidentTimestamp(b) - incidentTimestamp(a));
   return active[0] ?? null;
+}
+
+function isUnhealthyComponent(item: unknown): item is StatuspageComponent {
+  if (!isObjectRecord(item)) return false;
+  const comp = item as StatuspageComponent;
+  const status = trimmedString(comp.status).toLowerCase();
+  return !HEALTHY_COMPONENT_STATUSES.has(status) && trimmedString(comp.name).length > 0;
 }
 
 function findAffectedComponentLocation(components: unknown) {
   if (!Array.isArray(components)) {
     return null;
   }
-
-  for (const item of components) {
-    if (!item || typeof item !== 'object') continue;
-    const comp = item as StatuspageComponent;
-    const compStatus = typeof comp.status === 'string' ? comp.status.trim().toLowerCase() : '';
-    if (HEALTHY_COMPONENT_STATUSES.has(compStatus)) continue;
-    if (typeof comp.name !== 'string' || !comp.name.trim()) continue;
-    const located = geolocateFromText(comp.name, { jitter: false });
+  for (const comp of components.filter(isUnhealthyComponent)) {
+    const name = comp.name!.trim();
+    const located = geolocateFromText(name, { jitter: false });
     if (located) {
-      return applyDeterministicJitter(located.latitude, located.longitude, 2.5, `statuspage-comp-${comp.name}`);
+      return applyDeterministicJitter(located.latitude, located.longitude, 2.5, `statuspage-comp-${name}`);
     }
   }
-
   return null;
+}
+
+function buildActiveIncidentDescription(
+  activeIncident: StatuspageIncident,
+  fallbackDescription?: string,
+): string {
+  const name = trimmedString(activeIncident.name);
+  const firstUpdate = Array.isArray(activeIncident.incident_updates)
+    ? activeIncident.incident_updates[0]
+    : undefined;
+  const updateBody = trimmedString(firstUpdate?.body);
+
+  if (name && updateBody) {
+    return truncateText(`${name}: ${updateBody}`, 280);
+  }
+  return truncateText(name || updateBody || fallbackDescription || 'Active incident reported.', 280);
+}
+
+function defaultStatusDescription(status: OutageStatus): string {
+  if (status === 'up') return 'All Systems Operational';
+  if (status === 'degraded') return 'Partial system degradation detected.';
+  return 'Major outage reported.';
+}
+
+function buildSummaryDescriptionAndLink(
+  provider: StatuspageProvider,
+  data: StatuspageSummary,
+  activeIncident: StatuspageIncident | null,
+  status: OutageStatus,
+): { description: string; link: string } {
+  if (activeIncident) {
+    return {
+      description: buildActiveIncidentDescription(activeIncident, data.status?.description),
+      link: trimmedString(activeIncident.shortlink) || provider.statusPageUrl,
+    };
+  }
+  const rawDesc = trimmedString(data.status?.description) || defaultStatusDescription(status);
+  return {
+    description: truncateText(rawDesc, 280),
+    link: provider.statusPageUrl,
+  };
+}
+
+function extractAffectedComponents(components: unknown): string[] {
+  if (!Array.isArray(components)) {
+    return [];
+  }
+  return components
+    .filter(isUnhealthyComponent)
+    .map((comp) => comp.name!.trim())
+    .slice(0, 12);
+}
+
+function mapIncidentUpdate(update: StatuspageIncidentUpdate) {
+  const parsed = typeof update.created_at === 'string' ? Date.parse(update.created_at) : NaN;
+  const status = trimmedString(update.status);
+  return {
+    ...(status ? { status } : {}),
+    body: truncateText(update.body!.trim(), 240),
+    ...(Number.isFinite(parsed) ? { timestamp: parsed } : {}),
+  };
+}
+
+function extractIncidentUpdates(activeIncident: StatuspageIncident | null) {
+  if (!activeIncident || !Array.isArray(activeIncident.incident_updates)) {
+    return [];
+  }
+  return activeIncident.incident_updates
+    .filter((u): u is StatuspageIncidentUpdate => Boolean(u && trimmedString(u.body)))
+    .slice(0, 6)
+    .map(mapIncidentUpdate);
+}
+
+function parseIsoTimestamp(raw: unknown): number {
+  return typeof raw === 'string' ? Date.parse(raw) : NaN;
+}
+
+function buildOptionalIncidentFields(
+  data: StatuspageSummary,
+  activeIncident: StatuspageIncident | null,
+): Pick<OutageDto, 'affectedComponents' | 'incidentUpdates' | 'startedAt'> {
+  const affectedComponents = extractAffectedComponents(data.components);
+  const incidentUpdates = extractIncidentUpdates(activeIncident);
+  const rawStartedAt = parseIsoTimestamp(activeIncident?.created_at);
+  return {
+    ...(affectedComponents.length > 0 ? { affectedComponents } : {}),
+    ...(incidentUpdates.length > 0 ? { incidentUpdates } : {}),
+    ...(Number.isFinite(rawStartedAt) ? { startedAt: rawStartedAt } : {}),
+  };
+}
+
+function sanitizeLatencyMs(latencyMs: number): number {
+  return Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
+}
+
+function resolveStatuspageStatus(
+  data: StatuspageSummary,
+  activeIncident: StatuspageIncident | null,
+): OutageStatus {
+  const rawStatus = mapIndicatorToStatus(data.status?.indicator);
+  return activeIncident && rawStatus === 'up' ? 'degraded' : rawStatus;
 }
 
 export function parseStatuspageSummary(
@@ -273,109 +380,29 @@ export function parseStatuspageSummary(
   json: unknown,
   latencyMs: number,
 ): OutageDto {
-  const data: StatuspageSummary =
-    json && typeof json === 'object' && !Array.isArray(json)
-      ? (json as StatuspageSummary)
-      : {};
-
+  const data: StatuspageSummary = isObjectRecord(json) ? (json as StatuspageSummary) : {};
   const activeIncident = getLatestActiveIncident(data.incidents);
-  let status = mapIndicatorToStatus(data.status?.indicator);
-  if (activeIncident && status === 'up') {
-    status = 'degraded';
-  }
-  const color = statusToColor(status);
-
-  let description: string;
-  let link = provider.statusPageUrl;
-
-  if (activeIncident) {
-    const name = typeof activeIncident.name === 'string' ? activeIncident.name.trim() : '';
-    const firstUpdate = Array.isArray(activeIncident.incident_updates)
-      ? activeIncident.incident_updates[0]
-      : undefined;
-    const updateBody = typeof firstUpdate?.body === 'string' ? firstUpdate.body.trim() : '';
-
-    if (name && updateBody) {
-      description = truncateText(`${name}: ${updateBody}`, 280);
-    } else if (name) {
-      description = truncateText(name, 280);
-    } else if (updateBody) {
-      description = truncateText(updateBody, 280);
-    } else {
-      description = truncateText(data.status?.description || 'Active incident reported.', 280);
-    }
-
-    if (typeof activeIncident.shortlink === 'string' && activeIncident.shortlink.trim()) {
-      link = activeIncident.shortlink.trim();
-    }
-  } else {
-    const rawDesc =
-      typeof data.status?.description === 'string' && data.status.description.trim()
-        ? data.status.description
-        : status === 'up'
-          ? 'All Systems Operational'
-          : status === 'degraded'
-            ? 'Partial system degradation detected.'
-            : 'Major outage reported.';
-    description = truncateText(rawDesc, 280);
-  }
-
+  const status = resolveStatuspageStatus(data, activeIncident);
+  const { description, link } = buildSummaryDescriptionAndLink(provider, data, activeIncident, status);
   const loc =
     findAffectedComponentLocation(data.components) ??
     applyDeterministicJitter(provider.latitude, provider.longitude, 35, `statuspage-${provider.slug}`);
-
-  const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
-  const parsedUpdated =
-    typeof data.page?.updated_at === 'string' ? Date.parse(data.page.updated_at) : NaN;
-  const timestamp = Number.isFinite(parsedUpdated) ? parsedUpdated : Date.now();
-
-  const affectedComponents = Array.isArray(data.components)
-    ? data.components
-        .filter((comp): comp is StatuspageComponent => {
-          if (!comp || typeof comp !== 'object') return false;
-          const st = typeof comp.status === 'string' ? comp.status.trim().toLowerCase() : '';
-          return !HEALTHY_COMPONENT_STATUSES.has(st) && typeof comp.name === 'string' && comp.name.trim().length > 0;
-        })
-        .map((comp) => comp.name!.trim())
-        .slice(0, 12)
-    : [];
-
-  const incidentUpdates =
-    activeIncident && Array.isArray(activeIncident.incident_updates)
-      ? activeIncident.incident_updates
-          .filter((u): u is StatuspageIncidentUpdate => Boolean(u && typeof u.body === 'string' && u.body.trim()))
-          .slice(0, 6)
-          .map((u) => {
-            const parsed = typeof u.created_at === 'string' ? Date.parse(u.created_at) : NaN;
-            return {
-              ...(typeof u.status === 'string' && u.status.trim() ? { status: u.status.trim() } : {}),
-              body: truncateText(u.body!.trim(), 240),
-              ...(Number.isFinite(parsed) ? { timestamp: parsed } : {}),
-            };
-          })
-      : [];
-
-  const rawStartedAt =
-    activeIncident && typeof activeIncident.created_at === 'string'
-      ? Date.parse(activeIncident.created_at)
-      : NaN;
+  const parsedUpdated = parseIsoTimestamp(data.page?.updated_at);
 
   return {
     id: `statuspage-${provider.slug}`,
     title: provider.name,
     description,
     link,
-    thumbnail: getThumbnailUrl(provider.slug, color),
-    latencyMs: safeLatency,
+    thumbnail: getThumbnailUrl(provider.slug, statusToColor(status)),
+    latencyMs: sanitizeLatencyMs(latencyMs),
     latitude: loc.latitude,
     longitude: loc.longitude,
     uncertaintyKm: loc.uncertaintyKm ?? 35,
     platform: 'statuspage',
     status,
     service: provider.slug,
-    ...(affectedComponents.length > 0 ? { affectedComponents } : {}),
-    ...(incidentUpdates.length > 0 ? { incidentUpdates } : {}),
-    ...(Number.isFinite(rawStartedAt) ? { startedAt: rawStartedAt } : {}),
-    timestamp,
+    ...buildOptionalIncidentFields(data, activeIncident),
+    timestamp: Number.isFinite(parsedUpdated) ? parsedUpdated : Date.now(),
   };
 }

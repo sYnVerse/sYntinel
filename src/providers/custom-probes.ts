@@ -57,8 +57,12 @@ function clampTimeout(value: unknown): number {
   return Math.min(MAX_PROBE_TIMEOUT_MS, Math.max(MIN_PROBE_TIMEOUT_MS, Math.round(value)));
 }
 
+function isPositiveFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 function clampDegradedLatency(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+  if (!isPositiveFiniteNumber(value)) {
     return DEFAULT_PROBE_DEGRADED_LATENCY_MS;
   }
   return Math.round(value);
@@ -73,146 +77,188 @@ function isHttpUrl(raw: string): boolean {
   }
 }
 
-export function parseCustomProbesConfig(raw?: string): CustomProbeConfig[] {
+function parseJsonArrayConfig(raw?: string): unknown[] {
   const trimmed = raw?.trim();
   if (!trimmed) {
     return [];
   }
-
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(trimmed);
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) {
+      console.warn('CUSTOM_PROBES_JSON must be a JSON array; ignoring custom probes.');
+      return [];
+    }
+    return parsed;
   } catch (err) {
     console.warn('Invalid CUSTOM_PROBES_JSON configuration; ignoring custom probes:', err);
     return [];
   }
+}
 
-  if (!Array.isArray(parsed)) {
-    console.warn('CUSTOM_PROBES_JSON must be a JSON array; ignoring custom probes.');
-    return [];
+function pickFiniteNumber(primary: unknown, fallback: unknown): number | null {
+  if (typeof primary === 'number' && Number.isFinite(primary)) return primary;
+  if (typeof fallback === 'number' && Number.isFinite(fallback)) return fallback;
+  return null;
+}
+
+function resolveProbeCoords(entry: RawCustomProbeInput, id: string): { latitude: number; longitude: number } {
+  const lat = pickFiniteNumber(entry.latitude, entry.lat);
+  const lng = pickFiniteNumber(entry.longitude, entry.lng);
+  if (lat !== null && lng !== null) {
+    return { latitude: lat, longitude: lng };
   }
+  return applyDeterministicJitter(
+    DEFAULT_PROBE_LATITUDE,
+    DEFAULT_PROBE_LONGITUDE,
+    45,
+    `custom-${id}`,
+  );
+}
 
+function parseExpectedStatusList(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const codes = value.filter(
+    (code): code is number => typeof code === 'number' && Number.isInteger(code),
+  );
+  return codes.length > 0 ? codes : undefined;
+}
+
+function resolveProbeMethod(value: unknown): 'GET' | 'HEAD' {
+  return typeof value === 'string' && value.trim().toUpperCase() === 'HEAD' ? 'HEAD' : 'GET';
+}
+
+function nonEmptyOrFallback(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function readValidProbeUrl(entry: RawCustomProbeInput): URL | null {
+  const rawUrl = typeof entry.url === 'string' ? entry.url.trim() : '';
+  if (!rawUrl || !isHttpUrl(rawUrl)) {
+    console.warn(`Skipping invalid custom probe URL: ${rawUrl || '(empty)'}`);
+    return null;
+  }
+  return new URL(rawUrl);
+}
+
+function parseCustomProbeEntry(item: unknown, seenIds: Set<string>): CustomProbeConfig | null {
+  if (!item || typeof item !== 'object') {
+    return null;
+  }
+  const entry = item as RawCustomProbeInput;
+  const parsedUrl = readValidProbeUrl(entry);
+  if (!parsedUrl) {
+    return null;
+  }
+  const rawUrl = (entry.url as string).trim();
+  const id = slugify(nonEmptyOrFallback(entry.id, parsedUrl.hostname));
+  if (!id || seenIds.has(id)) {
+    return null;
+  }
+  seenIds.add(id);
+
+  return {
+    id,
+    name: nonEmptyOrFallback(entry.name, parsedUrl.hostname),
+    url: rawUrl,
+    ...resolveProbeCoords(entry, id),
+    timeoutMs: clampTimeout(entry.timeoutMs),
+    degradedLatencyMs: clampDegradedLatency(entry.degradedLatencyMs),
+    expectedStatus: parseExpectedStatusList(entry.expectedStatus),
+    method: resolveProbeMethod(entry.method),
+  };
+}
+
+export function parseCustomProbesConfig(raw?: string): CustomProbeConfig[] {
   const seenIds = new Set<string>();
   const configs: CustomProbeConfig[] = [];
-
-  for (const item of parsed) {
-    if (!item || typeof item !== 'object') {
-      continue;
+  for (const item of parseJsonArrayConfig(raw)) {
+    const config = parseCustomProbeEntry(item, seenIds);
+    if (config) {
+      configs.push(config);
     }
-    const entry = item as RawCustomProbeInput;
-    const rawUrl = typeof entry.url === 'string' ? entry.url.trim() : '';
-    if (!rawUrl || !isHttpUrl(rawUrl)) {
-      console.warn(`Skipping invalid custom probe URL: ${rawUrl || '(empty)'}`);
-      continue;
-    }
-
-    const hostname = new URL(rawUrl).hostname;
-    const rawId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : hostname;
-    const id = slugify(rawId);
-    if (!id || seenIds.has(id)) {
-      continue;
-    }
-    seenIds.add(id);
-
-    const name =
-      typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : hostname;
-
-    const rawLat =
-      typeof entry.latitude === 'number'
-        ? entry.latitude
-        : typeof entry.lat === 'number'
-          ? entry.lat
-          : DEFAULT_PROBE_LATITUDE;
-    const rawLng =
-      typeof entry.longitude === 'number'
-        ? entry.longitude
-        : typeof entry.lng === 'number'
-          ? entry.lng
-          : DEFAULT_PROBE_LONGITUDE;
-
-    const hasCustomCoords =
-      (typeof entry.latitude === 'number' || typeof entry.lat === 'number') &&
-      (typeof entry.longitude === 'number' || typeof entry.lng === 'number');
-
-    const coords =
-      hasCustomCoords && Number.isFinite(rawLat) && Number.isFinite(rawLng)
-        ? { latitude: rawLat, longitude: rawLng }
-        : applyDeterministicJitter(
-            DEFAULT_PROBE_LATITUDE,
-            DEFAULT_PROBE_LONGITUDE,
-            45,
-            `custom-${id}`,
-          );
-
-    const expectedStatus = Array.isArray(entry.expectedStatus)
-      ? entry.expectedStatus.filter(
-          (code): code is number => typeof code === 'number' && Number.isInteger(code),
-        )
-      : undefined;
-
-    const method: 'GET' | 'HEAD' =
-      typeof entry.method === 'string' && entry.method.trim().toUpperCase() === 'HEAD'
-        ? 'HEAD'
-        : 'GET';
-
-    configs.push({
-      id,
-      name,
-      url: rawUrl,
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-      timeoutMs: clampTimeout(entry.timeoutMs),
-      degradedLatencyMs: clampDegradedLatency(entry.degradedLatencyMs),
-      expectedStatus: expectedStatus && expectedStatus.length > 0 ? expectedStatus : undefined,
-      method,
-    });
   }
-
   return configs;
+}
+
+function isUnexpectedHttpStatus(statusCode: number, expectedStatus?: number[]): boolean {
+  if (expectedStatus && expectedStatus.length > 0) {
+    return !expectedStatus.includes(statusCode);
+  }
+  return statusCode >= 400;
+}
+
+interface ClassifyProbeOptions {
+  error?: unknown;
+  degradedLatencyMs?: number;
+  expectedStatus?: number[];
+}
+
+function isImmediateDownResult(statusCode: number | null, options?: ClassifyProbeOptions): boolean {
+  return options?.error !== undefined || statusCode === null || statusCode >= 500;
 }
 
 export function classifyProbeResult(
   statusCode: number | null,
   latencyMs: number,
-  options?: {
-    error?: unknown;
-    degradedLatencyMs?: number;
-    expectedStatus?: number[];
-  },
+  options?: ClassifyProbeOptions,
 ): OutageStatus {
-  if (options?.error !== undefined || statusCode === null) {
+  if (isImmediateDownResult(statusCode, options)) {
     return 'down';
   }
-  if (statusCode >= 500) {
-    return 'down';
-  }
-  if (options?.expectedStatus && options.expectedStatus.length > 0) {
-    if (!options.expectedStatus.includes(statusCode)) {
-      return 'degraded';
-    }
-  } else if (statusCode >= 400) {
+  if (isUnexpectedHttpStatus(statusCode!, options?.expectedStatus)) {
     return 'degraded';
   }
-
   const threshold = options?.degradedLatencyMs ?? DEFAULT_PROBE_DEGRADED_LATENCY_MS;
-  if (latencyMs >= threshold) {
-    return 'degraded';
+  return latencyMs >= threshold ? 'degraded' : 'up';
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Object) || !('name' in err)) {
+    return false;
   }
-  return 'up';
+  const name = String((err as { name?: unknown }).name ?? '');
+  return name === 'TimeoutError' || name === 'AbortError';
 }
 
 function formatProbeError(err: unknown, timeoutMs: number): string {
-  if (err && typeof err === 'object' && 'name' in err) {
-    const name = String((err as { name?: unknown }).name ?? '');
-    if (name === 'TimeoutError' || name === 'AbortError') {
-      return `Probe timed out after ${timeoutMs}ms.`;
-    }
+  if (isTimeoutError(err)) {
+    return `Probe timed out after ${timeoutMs}ms.`;
   }
   const message = err instanceof Error ? err.message : String(err ?? 'Unknown probe error');
   if (/tls|ssl|cert/i.test(message)) {
     return truncateText(`TLS/SSL error: ${message}`, 200);
   }
   return truncateText(`Probe error: ${message}`, 200);
+}
+
+interface ProbeDescriptionParams {
+  status: OutageStatus;
+  statusCode: number | null;
+  latencyMs: number;
+  error: unknown;
+  config: CustomProbeConfig;
+}
+
+function buildProbeDescription(params: ProbeDescriptionParams): string {
+  const { status, statusCode, latencyMs, error, config } = params;
+  if (error !== undefined || statusCode === null) {
+    return formatProbeError(error, config.timeoutMs);
+  }
+  if (status === 'up') {
+    return `HTTP ${statusCode} OK (${latencyMs}ms). Self-hosted probe healthy.`;
+  }
+  if (status === 'down') {
+    return `HTTP ${statusCode} server error (${latencyMs}ms). Endpoint unavailable.`;
+  }
+  if (config.expectedStatus && !config.expectedStatus.includes(statusCode)) {
+    return `HTTP ${statusCode} unexpected status (expected ${config.expectedStatus.join('/')}, ${latencyMs}ms).`;
+  }
+  if (statusCode >= 400) {
+    return `HTTP ${statusCode} client error (${latencyMs}ms).`;
+  }
+  return `HTTP ${statusCode} slow response (${latencyMs}ms, threshold ${config.degradedLatencyMs}ms).`;
 }
 
 export async function probeCustomEndpoint(
@@ -246,28 +292,12 @@ export async function probeCustomEndpoint(
     expectedStatus: config.expectedStatus,
   });
 
-  let description: string;
-  if (error !== undefined || statusCode === null) {
-    description = formatProbeError(error, config.timeoutMs);
-  } else if (status === 'up') {
-    description = `HTTP ${statusCode} OK (${latencyMs}ms). Self-hosted probe healthy.`;
-  } else if (status === 'down') {
-    description = `HTTP ${statusCode} server error (${latencyMs}ms). Endpoint unavailable.`;
-  } else if (config.expectedStatus && !config.expectedStatus.includes(statusCode)) {
-    description = `HTTP ${statusCode} unexpected status (expected ${config.expectedStatus.join('/')}, ${latencyMs}ms).`;
-  } else if (statusCode >= 400) {
-    description = `HTTP ${statusCode} client error (${latencyMs}ms).`;
-  } else {
-    description = `HTTP ${statusCode} slow response (${latencyMs}ms, threshold ${config.degradedLatencyMs}ms).`;
-  }
-
-  const color = statusToColor(status);
   return {
     id: `custom-${config.id}`,
     title: config.name,
-    description,
+    description: buildProbeDescription({ status, statusCode, latencyMs, error, config }),
     link: config.url,
-    thumbnail: getThumbnailUrl('custom', color),
+    thumbnail: getThumbnailUrl('custom', statusToColor(status)),
     latencyMs,
     latitude: config.latitude,
     longitude: config.longitude,

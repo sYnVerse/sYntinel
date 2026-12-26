@@ -58,49 +58,62 @@ function createMockMcpDb(options?: {
   const transitions = options?.transitions ?? [];
   const snapshots = options?.snapshots ?? [];
 
+  const queryLatestRows = <T>(sql: string, params: unknown[]): T[] => {
+    void sql;
+    void params;
+    return latestRows as unknown as T[];
+  };
+
+  const queryTransitionRows = <T>(sql: string, params: unknown[]): T[] => {
+    let filtered = transitions.slice();
+    if (sql.includes('WHERE service_id = ?')) {
+      filtered = filtered.filter((t) => t.service_id === params[0]);
+    } else {
+      const sinceMs = Number(params[0] ?? 0);
+      filtered = filtered.filter((t) => t.transitioned_at >= sinceMs);
+      if (sql.includes('AND next_status = ?')) {
+        filtered = filtered.filter((t) => t.next_status === params[1]);
+      }
+    }
+    const limit = Number(params[params.length - 1] ?? 25);
+    return filtered.slice(0, limit) as unknown as T[];
+  };
+
+  const querySnapshotRows = <T>(sql: string, params: unknown[]): T[] => {
+    const filtered = sql.includes('WHERE service_id = ?')
+      ? snapshots.filter((s) => s.service_id === params[0])
+      : snapshots.slice();
+    return filtered as unknown as T[];
+  };
+
+  const resolveAllRows = <T>(sql: string, params: unknown[]): T[] => {
+    if (sql.includes('FROM service_latest_status')) return queryLatestRows<T>(sql, params);
+    if (sql.includes('FROM status_transitions')) return queryTransitionRows<T>(sql, params);
+    if (sql.includes('FROM status_snapshots')) return querySnapshotRows<T>(sql, params);
+    return [];
+  };
+
+  const resolveFirstRow = <T>(sql: string, params: unknown[]): T | null => {
+    if (sql.includes('FROM service_latest_status')) {
+      return (latestRows.find((r) => r.service_id === params[0]) ?? null) as unknown as T | null;
+    }
+    if (sql.includes('FROM status_transitions')) {
+      return (transitions.find((t) => t.service_id === params[0]) ?? null) as unknown as T | null;
+    }
+    return null;
+  };
+
   const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement => ({
     bind: (...values: unknown[]) => makeStmt(sql, values),
     all: async <T>(): Promise<D1Result<T>> => {
       queries.push({ sql, params });
       if (options?.throwError) throw options.throwError;
-      if (sql.includes('FROM service_latest_status')) {
-        return { results: latestRows as unknown as T[], success: true };
-      }
-      if (sql.includes('FROM status_transitions')) {
-        let filtered = transitions.slice();
-        if (sql.includes('WHERE service_id = ?')) {
-          filtered = filtered.filter((t) => t.service_id === params[0]);
-        } else {
-          const sinceMs = Number(params[0] ?? 0);
-          filtered = filtered.filter((t) => t.transitioned_at >= sinceMs);
-          if (sql.includes('AND next_status = ?')) {
-            filtered = filtered.filter((t) => t.next_status === params[1]);
-          }
-        }
-        const limit = Number(params[params.length - 1] ?? 25);
-        return { results: filtered.slice(0, limit) as unknown as T[], success: true };
-      }
-      if (sql.includes('FROM status_snapshots')) {
-        let filtered = snapshots.slice();
-        if (sql.includes('WHERE service_id = ?')) {
-          filtered = filtered.filter((s) => s.service_id === params[0]);
-        }
-        return { results: filtered as unknown as T[], success: true };
-      }
-      return { results: [], success: true };
+      return { results: resolveAllRows<T>(sql, params), success: true };
     },
     first: async <T>(): Promise<T | null> => {
       queries.push({ sql, params });
       if (options?.throwError) throw options.throwError;
-      if (sql.includes('FROM service_latest_status')) {
-        const hit = latestRows.find((r) => r.service_id === params[0]) ?? null;
-        return hit as unknown as T | null;
-      }
-      if (sql.includes('FROM status_transitions')) {
-        const hit = transitions.find((t) => t.service_id === params[0]) ?? null;
-        return hit as unknown as T | null;
-      }
-      return null;
+      return resolveFirstRow<T>(sql, params);
     },
     run: async (): Promise<D1Result> => ({ results: [], success: true }),
   });
@@ -195,6 +208,28 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
     expect(optRes.headers.get('Access-Control-Allow-Headers')).toContain('MCP-Protocol-Version');
   });
 
+  async function callMcpTool(
+    db: D1Database,
+    id: number,
+    name: string,
+    toolArgs?: Record<string, unknown>,
+  ) {
+    const res = await handleMcpRequest(
+      makeMcpRequest({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: toolArgs ? { name, arguments: toolArgs } : { name },
+      }),
+      db,
+      NOW_MS,
+    );
+    const rpc = (await res.json()) as {
+      result: { isError: boolean; content: Array<{ text: string }> };
+    };
+    return { rpc, data: JSON.parse(rpc.result.content[0].text) };
+  }
+
   it('executes get_global_status and get_service_status with indexed D1 queries', async () => {
     const { db, queries } = createMockMcpDb({
       latestRows: [
@@ -217,56 +252,23 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
       ],
     });
 
-    const globalRes = await handleMcpRequest(
-      makeMcpRequest({
-        jsonrpc: '2.0',
-        id: 10,
-        method: 'tools/call',
-        params: { name: 'get_global_status' },
-      }),
-      db,
-      NOW_MS,
-    );
-    const globalRpc = (await globalRes.json()) as {
-      result: { isError: boolean; content: Array<{ text: string }> };
-    };
+    const { rpc: globalRpc, data: globalData } = await callMcpTool(db, 10, 'get_global_status');
     expect(globalRpc.result.isError).toBe(false);
-    const globalData = JSON.parse(globalRpc.result.content[0].text);
     expect(globalData.overallStatus).toBe('down');
     expect(globalData.counts).toEqual({ total: 3, up: 1, degraded: 1, down: 1 });
     expect(globalData.latestRecordedAt).toBe(NOW_MS);
     expect(globalData.impactedServices).toHaveLength(2);
 
-    const svcRes = await handleMcpRequest(
-      makeMcpRequest({
-        jsonrpc: '2.0',
-        id: 11,
-        method: 'tools/call',
-        params: { name: 'get_service_status', arguments: { service_id: 'statuspage-github' } },
-      }),
-      db,
-      NOW_MS,
-    );
-    const svcData = JSON.parse(
-      ((await svcRes.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text,
-    );
+    const { data: svcData } = await callMcpTool(db, 11, 'get_service_status', {
+      service_id: 'statuspage-github',
+    });
     expect(svcData.found).toBe(true);
     expect(svcData.status).toBe('down');
     expect(svcData.latestTransition.summary).toBe('GitHub Actions outage');
 
-    const unknownRes = await handleMcpRequest(
-      makeMcpRequest({
-        jsonrpc: '2.0',
-        id: 12,
-        method: 'tools/call',
-        params: { name: 'get_service_status', arguments: { service_id: 'missing-svc' } },
-      }),
-      db,
-      NOW_MS,
-    );
-    const unknownData = JSON.parse(
-      ((await unknownRes.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text,
-    );
+    const { data: unknownData } = await callMcpTool(db, 12, 'get_service_status', {
+      service_id: 'missing-svc',
+    });
     expect(unknownData.found).toBe(false);
     expect(unknownData.status).toBe('unknown');
 
@@ -317,43 +319,20 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
       ],
     });
 
-    const transRes = await handleMcpRequest(
-      makeMcpRequest({
-        jsonrpc: '2.0',
-        id: 20,
-        method: 'tools/call',
-        params: {
-          name: 'get_recent_transitions',
-          arguments: { limit: 999, hours: 12, status: 'down' },
-        },
-      }),
-      db,
-      NOW_MS,
-    );
-    const transData = JSON.parse(
-      ((await transRes.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text,
-    );
+    const { data: transData } = await callMcpTool(db, 20, 'get_recent_transitions', {
+      limit: 999,
+      hours: 12,
+      status: 'down',
+    });
     expect(transData.limit).toBe(50);
     expect(transData.hours).toBe(12);
     expect(transData.count).toBe(1);
     expect(transData.transitions[0].serviceId).toBe('statuspage-github');
 
-    const histRes = await handleMcpRequest(
-      makeMcpRequest({
-        jsonrpc: '2.0',
-        id: 21,
-        method: 'tools/call',
-        params: {
-          name: 'get_service_history',
-          arguments: { service_id: 'statuspage-github', hours: 6 },
-        },
-      }),
-      db,
-      NOW_MS,
-    );
-    const histData = JSON.parse(
-      ((await histRes.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text,
-    );
+    const { data: histData } = await callMcpTool(db, 21, 'get_service_history', {
+      service_id: 'statuspage-github',
+      hours: 6,
+    });
     expect(histData.mode).toBe('live');
     expect(histData.totalSamples).toBe(2);
     expect(histData.uptimePercent).toBe(50);
@@ -450,6 +429,31 @@ describe('MCP discovery endpoints & registry metadata', () => {
     assetsFallbackStub.fetch.mockClear();
   });
 
+  async function assertDiscoveryEndpointMethods(path: string, env: { ASSETS: typeof assetsFallbackStub }) {
+    const url = `https://syntinel.christran.io${path}`;
+    const headRes = await worker.fetch(new Request(url, { method: 'HEAD' }), env, dummyCtx);
+    expect(headRes.status).toBe(200);
+    assertDiscoveryHeaders(headRes);
+    expect(await headRes.text()).toBe('');
+
+    const optRes = await worker.fetch(
+      new Request(url, { method: 'OPTIONS', headers: { Origin: 'https://example.com' } }),
+      env,
+      dummyCtx,
+    );
+    expect(optRes.status).toBe(204);
+    assertDiscoveryHeaders(optRes);
+
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const badRes = await worker.fetch(new Request(url, { method }), env, dummyCtx);
+      expect(badRes.status).toBe(405);
+      expect(badRes.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+      assertDiscoveryHeaders(badRes, 'no-store');
+    }
+
+    expect(assetsFallbackStub.fetch).not.toHaveBeenCalled();
+  }
+
   it('serves SEP-1649 server card at /.well-known/mcp/server-card.json for GET, HEAD, OPTIONS, and 405 on unsupported methods', async () => {
     const url = `https://syntinel.christran.io${MCP_SERVER_CARD_PATH}`;
     const env = { ASSETS: assetsFallbackStub };
@@ -481,27 +485,7 @@ describe('MCP discovery endpoints & registry metadata', () => {
     expect(card.capabilities).toEqual({ tools: { listChanged: false } });
     expect(card.tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name));
 
-    const headRes = await worker.fetch(new Request(url, { method: 'HEAD' }), env, dummyCtx);
-    expect(headRes.status).toBe(200);
-    assertDiscoveryHeaders(headRes);
-    expect(await headRes.text()).toBe('');
-
-    const optRes = await worker.fetch(
-      new Request(url, { method: 'OPTIONS', headers: { Origin: 'https://example.com' } }),
-      env,
-      dummyCtx,
-    );
-    expect(optRes.status).toBe(204);
-    assertDiscoveryHeaders(optRes);
-
-    for (const method of ['POST', 'PUT', 'DELETE']) {
-      const badRes = await worker.fetch(new Request(url, { method }), env, dummyCtx);
-      expect(badRes.status).toBe(405);
-      expect(badRes.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
-      assertDiscoveryHeaders(badRes, 'no-store');
-    }
-
-    expect(assetsFallbackStub.fetch).not.toHaveBeenCalled();
+    await assertDiscoveryEndpointMethods(MCP_SERVER_CARD_PATH, env);
   });
 
   it('serves SEP-1960 manifest at /.well-known/mcp for GET, HEAD, OPTIONS, and 405 on unsupported methods', async () => {
@@ -532,27 +516,7 @@ describe('MCP discovery endpoints & registry metadata', () => {
     expect(manifest.server_card).toBe(MCP_SERVER_CARD_URL);
     expect(manifest.tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name));
 
-    const headRes = await worker.fetch(new Request(url, { method: 'HEAD' }), env, dummyCtx);
-    expect(headRes.status).toBe(200);
-    assertDiscoveryHeaders(headRes);
-    expect(await headRes.text()).toBe('');
-
-    const optRes = await worker.fetch(
-      new Request(url, { method: 'OPTIONS', headers: { Origin: 'https://example.com' } }),
-      env,
-      dummyCtx,
-    );
-    expect(optRes.status).toBe(204);
-    assertDiscoveryHeaders(optRes);
-
-    for (const method of ['POST', 'PUT', 'DELETE']) {
-      const badRes = await worker.fetch(new Request(url, { method }), env, dummyCtx);
-      expect(badRes.status).toBe(405);
-      expect(badRes.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
-      assertDiscoveryHeaders(badRes, 'no-store');
-    }
-
-    expect(assetsFallbackStub.fetch).not.toHaveBeenCalled();
+    await assertDiscoveryEndpointMethods(MCP_MANIFEST_PATH, env);
   });
 
   it('validates repo-root server.json Official MCP Registry metadata', () => {

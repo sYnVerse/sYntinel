@@ -36,111 +36,32 @@ import {
   buildBlastRadiusArcs,
   CLOUD_REGIONS_AND_IXPS,
   DEFAULT_GLOBE_NETWORK_LAYERS,
-  escapeHtml,
   SUBMARINE_CABLES,
   type BlastRadiusArc,
   type CloudRegionOrIxp,
   type GlobeNetworkLayers,
-  type NetworkNodeCategory,
 } from './network-layers';
+import {
+  CLOUD_NODE_COLORS,
+  detectSoftwareWebGl,
+  easeOutQuad,
+  easeOutQuint,
+  formatBlastArcLabel,
+  formatCableLabel,
+  formatCloudNodeLabel,
+  geojsonToBorderPaths,
+  isSoftwareWebGlRenderer,
+  prefersReducedMotion,
+  resolvePathAlt,
+  resolvePathColor,
+  resolvePathStroke,
+  type BorderPath,
+  type GeoFeature,
+  type GlobeAssetPreload,
+  type GlobePathDatum,
+} from './globe-view.helpers';
 
-interface GeoFeature {
-  properties: { ISO_A2?: string };
-  geometry: {
-    type: string;
-    coordinates: unknown;
-  };
-}
-
-interface BorderPath {
-  kind: 'border';
-  pnts: [number, number][];
-  style: 'base' | 'glow1' | 'glow2';
-}
-
-interface CablePath {
-  kind: 'cable';
-  name: string;
-  route: string;
-  pnts: [number, number][];
-}
-
-type GlobePathDatum = BorderPath | CablePath;
-
-const CLOUD_NODE_COLORS: Readonly<Record<NetworkNodeCategory, string>> = {
-  aws: 'rgba(245, 158, 11, 0.78)',
-  gcp: 'rgba(96, 165, 250, 0.78)',
-  azure: 'rgba(56, 189, 248, 0.78)',
-  ixp: 'rgba(167, 139, 250, 0.82)',
-};
-
-const CLOUD_NODE_LABELS: Readonly<Record<NetworkNodeCategory, string>> = {
-  aws: 'AWS',
-  gcp: 'GCP',
-  azure: 'Azure',
-  ixp: 'IXP',
-};
-
-const SOFTWARE_WEBGL_RENDERER_PATTERN =
-  /swiftshader|llvmpipe|software|microsoft basic render driver/i;
-
-export function isSoftwareWebGlRenderer(rendererName: string | null): boolean {
-  if (!rendererName) return false;
-  return SOFTWARE_WEBGL_RENDERER_PATTERN.test(rendererName);
-}
-
-function detectSoftwareWebGl(renderer: THREE.WebGLRenderer): boolean {
-  try {
-    const gl = renderer.getContext?.();
-    if (!gl) return false;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    if (!ext) return false;
-    const rendererName = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-    return isSoftwareWebGlRenderer(
-      typeof rendererName === 'string' ? rendererName : null,
-    );
-  } catch {
-    return false;
-  }
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof matchMedia !== 'undefined' &&
-    matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
-function formatCloudNodeLabel(node: CloudRegionOrIxp): string {
-  const category = CLOUD_NODE_LABELS[node.category] ?? node.category.toUpperCase();
-  return `<div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1.35;padding:4px 6px;background:rgba(10,14,22,0.9);border:1px solid rgba(255,255,255,0.12);border-radius:4px;color:#e8eaed"><strong>${escapeHtml(node.name)}</strong><br/><span style="color:#94a3b8">${escapeHtml(category)} &middot; ${escapeHtml(node.code)}</span><br/><span style="color:#64748b">${escapeHtml(node.city)}</span></div>`;
-}
-
-function formatCableLabel(cable: CablePath): string {
-  return `<div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1.35;padding:4px 6px;background:rgba(10,14,22,0.9);border:1px solid rgba(34,211,238,0.28);border-radius:4px;color:#e8eaed"><strong style="color:#67e8f9">${escapeHtml(cable.name)}</strong><br/><span style="color:#94a3b8">${escapeHtml(cable.route)}</span></div>`;
-}
-
-function formatBlastArcLabel(arc: BlastRadiusArc): string {
-  const accent = arc.severity === 'down' ? '#f87171' : '#fbbf24';
-  const severityTag = arc.severity === 'down' ? 'DOWN' : 'DEGRADED';
-  return `<div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1.35;padding:4px 6px;background:rgba(10,14,22,0.9);border:1px solid rgba(255,255,255,0.14);border-radius:4px;color:#e8eaed"><span style="color:${accent};font-weight:700">${severityTag}</span> &middot; ${escapeHtml(arc.sourceLabel)} &rarr; ${escapeHtml(arc.targetLabel)}</div>`;
-}
-
-function easeOutQuad(t: number): number {
-  return 1 - (1 - t) * (1 - t);
-}
-
-function easeOutQuint(t: number): number {
-  return 1 - Math.pow(1 - t, 5);
-}
-
-interface GlobeAssetPreload {
-  dayTex: THREE.Texture;
-  nightTex: THREE.Texture;
-  countryFeatures: GeoFeature[];
-  borderPaths: BorderPath[];
-  disposeTextures(): void;
-}
+export { isSoftwareWebGlRenderer };
 
 @Component({
   selector: 'app-globe-view',
@@ -272,17 +193,30 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private readonly visibilityChangeHandler = (): void => {
     if (typeof document === 'undefined') return;
     if (document.hidden) {
-      if (this.dayNightRaf) {
-        cancelAnimationFrame(this.dayNightRaf);
-        this.dayNightRaf = 0;
-      }
-      this.introLastFrameTime = null;
+      this.pauseDayNightLoop();
       return;
     }
-    if (this.alive && this.dayNightMaterial && !this.dayNightRaf) {
-      this.ngZone.runOutsideAngular(() => this.dayNightTick());
-    }
+    this.resumeDayNightLoop();
   };
+
+  private pauseDayNightLoop(): void {
+    if (this.dayNightRaf) {
+      cancelAnimationFrame(this.dayNightRaf);
+      this.dayNightRaf = 0;
+    }
+    this.introLastFrameTime = null;
+  }
+
+  private get canResumeDayNightLoop(): boolean {
+    return this.alive && Boolean(this.dayNightMaterial) && !this.dayNightRaf;
+  }
+
+  private resumeDayNightLoop(): void {
+    if (!this.canResumeDayNightLoop) {
+      return;
+    }
+    this.ngZone.runOutsideAngular(() => this.dayNightTick());
+  }
   private markerCylinderSharedGeometry: THREE.BufferGeometry | null = null;
   private markerHitMaterial: THREE.MeshBasicMaterial | null = null;
   private readonly tmpGlobeCenter = new THREE.Vector3();
@@ -307,9 +241,17 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.ngZone.runOutsideAngular(() => this.initGlobe());
   }
 
-  ngOnChanges(changes: SimpleChanges): void {
-    this.applyOrbitPolicies();
-    this.syncSelectedMapFocus();
+  private handleFocusModeChange(change: SimpleChanges[string]): void {
+    const enteringFocus = change.currentValue === true && change.previousValue !== true;
+    queueMicrotask(() => {
+      this.applyFocusModeRendering();
+      if (enteringFocus) {
+        this.resetGlobeToInitialViewForFocus();
+      }
+    });
+  }
+
+  private syncInputDrivenUi(changes: SimpleChanges): void {
     if (changes['selectedOutage'] || changes['visibleMarkerIds']) {
       queueMicrotask(() => this.refreshMapMarkersOnGlobe());
     }
@@ -317,16 +259,14 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       queueMicrotask(() => this.scheduleGlobeLayoutSync());
     }
     if (changes['focusMode']) {
-      const enteringFocus =
-        changes['focusMode'].currentValue === true &&
-        changes['focusMode'].previousValue !== true;
-      queueMicrotask(() => {
-        this.applyFocusModeRendering();
-        if (enteringFocus) {
-          this.resetGlobeToInitialViewForFocus();
-        }
-      });
+      this.handleFocusModeChange(changes['focusMode']);
     }
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    this.applyOrbitPolicies();
+    this.syncSelectedMapFocus();
+    this.syncInputDrivenUi(changes);
     if (changes['networkLayers']) {
       this.syncChangedNetworkLayers(
         changes['networkLayers'].previousValue as GlobeNetworkLayers | undefined,
@@ -369,6 +309,27 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.globeHost.nativeElement.replaceChildren();
   }
 
+  private handlePreloadedGlobe(el: HTMLElement, preload: GlobeAssetPreload | null): void {
+    if (!this.alive) {
+      preload?.disposeTextures();
+      this.ngZone.run(() => { this.globeLoading = false; });
+      return;
+    }
+    if (!preload) {
+      console.error('Globe preload failed; skipping globe init.');
+      this.ngZone.run(() => { this.globeLoading = false; });
+      return;
+    }
+    this.countryFeatures = preload.countryFeatures;
+    this.borderPaths = preload.borderPaths;
+    this.instantiateGlobe(el, preload);
+    this.syncSelectedMapFocus();
+    if (this.globe && this.outagePoints.length > 0) {
+      this.refreshMapMarkersOnGlobe();
+      this.syncBlastRadiusLayerIfActive();
+    }
+  }
+
   private initGlobe(): void {
     this.alive = true;
     this.configureMarkerHitTargets();
@@ -383,33 +344,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
     void this.fetchAndApplyOutages(true);
     this.startOutagesRefreshTimer();
-
-    void this.preloadGlobeAssets().then((preload) => {
-      if (!this.alive) {
-        preload?.disposeTextures();
-        this.ngZone.run(() => {
-          this.globeLoading = false;
-        });
-        return;
-      }
-      if (!preload) {
-        console.error('Globe preload failed; skipping globe init.');
-        this.ngZone.run(() => {
-          this.globeLoading = false;
-        });
-        return;
-      }
-      this.countryFeatures = preload.countryFeatures;
-      this.borderPaths = preload.borderPaths;
-      this.instantiateGlobe(el, preload);
-      this.syncSelectedMapFocus();
-      if (this.globe && this.outagePoints.length > 0) {
-        this.refreshMapMarkersOnGlobe();
-        if (this.networkLayers.blastRadiusArcs && !this.focusMode) {
-          this.applyBlastRadiusArcsLayer(this.globe);
-        }
-      }
-    });
+    void this.preloadGlobeAssets().then((preload) => this.handlePreloadedGlobe(el, preload));
   }
 
   private async preloadGlobeAssets(): Promise<GlobeAssetPreload | null> {
@@ -453,6 +388,46 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     };
   }
 
+  private get shouldRenderBlastRadiusArcs(): boolean {
+    return this.networkLayers.blastRadiusArcs && !this.focusMode;
+  }
+
+  private syncBlastRadiusLayerIfActive(): void {
+    if (this.globe && this.shouldRenderBlastRadiusArcs) {
+      this.applyBlastRadiusArcsLayer(this.globe);
+    }
+  }
+
+  private emitUnavailableOutages(isInitial: boolean): void {
+    if (isInitial) this.outagesInitialFetchCompleted = true;
+    this.outagePoints = [];
+    this.syncBlastRadiusLayerIfActive();
+    this.ngZone.run(() => this.outagesCatalogChange.emit({
+      outages: [],
+      mode: 'unavailable',
+      provider: 'unavailable',
+    }));
+  }
+
+  private applyOutagesResponse(response: HttpResponse<OutageDto[]>, isInitial: boolean): void {
+    const mode = (response.headers.get('X-sYntinel-Mode') as 'live' | 'simulated' | null) || 'simulated';
+    const provider = response.headers.get('X-sYntinel-Provider') || 'simulated';
+
+    this.outagePoints = this.outageDtosToPoints(response.body || []);
+    if (isInitial) this.outagesInitialFetchCompleted = true;
+    this.ngZone.run(() => this.outagesCatalogChange.emit({
+      outages: this.outagePoints.slice(),
+      mode,
+      provider,
+    }));
+    if (this.globe) {
+      this.refreshMapMarkersOnGlobe();
+      this.syncBlastRadiusLayerIfActive();
+      this.syncSelectedMapFocus();
+    }
+    this.tryEmitInitialOutageQuery();
+  }
+
   private async fetchAndApplyOutages(isInitial: boolean): Promise<void> {
     if (!this.alive) return;
     const url = `${environment.outagesUrl}?simulate=${encodeURIComponent(this.currentSimulation)}`;
@@ -466,39 +441,10 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     );
     if (!this.alive) return;
     if (!response) {
-      if (isInitial) this.outagesInitialFetchCompleted = true;
-      this.outagePoints = [];
-      if (this.globe && this.networkLayers.blastRadiusArcs && !this.focusMode) {
-        this.applyBlastRadiusArcsLayer(this.globe);
-      }
-      this.ngZone.run(() => this.outagesCatalogChange.emit({
-        outages: [],
-        mode: 'unavailable',
-        provider: 'unavailable',
-      }));
+      this.emitUnavailableOutages(isInitial);
       return;
     }
-    const rows = response.body || [];
-    const mode =
-      (response.headers.get('X-sYntinel-Mode') as 'live' | 'simulated' | null) ||
-      'simulated';
-    const provider = response.headers.get('X-sYntinel-Provider') || 'simulated';
-
-    this.outagePoints = this.outageDtosToPoints(rows);
-    if (isInitial) this.outagesInitialFetchCompleted = true;
-    this.ngZone.run(() => this.outagesCatalogChange.emit({
-      outages: this.outagePoints.slice(),
-      mode,
-      provider
-    }));
-    if (this.globe) {
-      this.refreshMapMarkersOnGlobe();
-      if (this.networkLayers.blastRadiusArcs && !this.focusMode) {
-        this.applyBlastRadiusArcsLayer(this.globe);
-      }
-      this.syncSelectedMapFocus();
-    }
-    this.tryEmitInitialOutageQuery();
+    this.applyOutagesResponse(response, isInitial);
   }
 
   private outageDtosToPoints(rows: OutageDto[]): GlobeOutagePoint[] {
@@ -526,6 +472,84 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     await this.fetchAndApplyOutages(false);
   }
 
+  private configureGlobeInteractions(globe: GlobeInstance): void {
+    globe.onZoom((pov) => {
+      const { altitude, lat, lng } = pov as { altitude: number; lat: number; lng: number };
+      if (this.dayNightMaterial) {
+        this.dayNightMaterial.uniforms['globeRotation'].value.set(lng, lat);
+      }
+      this.onGlobeAltitudeChanged(globe, altitude);
+    });
+    globe.onCustomLayerClick((point) => {
+      const p = point as GlobeMapPoint | null;
+      if (p) void this.onMapMarkerClicked(p);
+    });
+    globe.onCustomLayerHover((point) => this.handleCustomLayerHover(point));
+  }
+
+  private setupIntroScene(globe: GlobeInstance): void {
+    const scene = globe.scene();
+    this.introScene = scene;
+    this.introAnimationActive = false;
+    this.introElapsedMs = 0;
+    this.introLastFrameTime = null;
+    if (this.shouldSkipIntroAnimation()) {
+      scene.scale.setScalar(1);
+      scene.rotation.set(0, 0, 0);
+      return;
+    }
+    scene.scale.setScalar(1e-6);
+    scene.setRotationFromAxisAngle(this.introRotAxis, Math.PI * 2);
+  }
+
+  private scheduleAutoRotate(globe: GlobeInstance): void {
+    this.rotateTimer = setTimeout(() => {
+      this.autoRotateEnabled = true;
+      const c = globe.controls?.();
+      if (c) {
+        c.enableDamping = true;
+        c.dampingFactor = 0.06;
+        c.autoRotateSpeed = this.orbitAutoRotateSpeedDefault;
+      }
+      this.applyOrbitPolicies();
+    }, this.rotateDelayMs);
+  }
+
+  private handleGlobeReady(globe: GlobeInstance, preload: GlobeAssetPreload): void {
+    this.applyRendererPerformance(globe);
+    this.configureBloom(globe);
+
+    const controlsEarly = globe.controls?.();
+    if (controlsEarly) {
+      controlsEarly.minDistance = globe.getGlobeRadius() * (1 + this.minCameraAltitude);
+    }
+
+    const mat = createDayNightGlobeMaterial(
+      preload.dayTex,
+      preload.nightTex,
+      this.globeDayTextureBloomCap,
+    );
+    this.dayNightMaterial = mat;
+    const [sx, sy] = sunSubSolarPoint(Date.now());
+    mat.uniforms['sunPosition'].value.set(sx, sy);
+    const pov = globe.pointOfView();
+    mat.uniforms['globeRotation'].value.set(pov.lng, pov.lat);
+    globe.globeMaterial(mat);
+
+    queueMicrotask(() => {
+      if (!this.alive || !this.globe) return;
+      this.applyFocusModeRendering({ syncLayers: false });
+    });
+
+    this.scheduleAutoRotate(globe);
+    this.syncGlobeLayout();
+    this.refreshMapMarkersOnGlobe();
+    this.setupIntroScene(globe);
+    this.dayNightTick();
+    this.onGlobeAltitudeChanged(globe, globe.pointOfView().altitude);
+    this.scheduleRevealGlobeAndStartIntro(globe);
+  }
+
   private instantiateGlobe(el: HTMLElement, preload: GlobeAssetPreload): void {
     this.globe = new Globe(el, {
       waitForGlobeReady: true,
@@ -538,119 +562,25 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
         depth: true,
       },
     });
-
     queueMicrotask(() => this.syncGlobeLayout());
 
     const globe = this.globe;
     (globalThis as unknown as { globe?: GlobeInstance }).globe = globe;
-
     globe.backgroundColor('rgba(0,0,0,0)');
     globe.showGraticules(false);
     globe.showGlobe(true);
     globe.globeImageUrl(null as unknown as string);
-
     globe
       .pointsData([])
-      .customThreeObject((d: object) =>
-        this.createMapMarkerGroup(d as GlobeMapPoint),
-      )
+      .customThreeObject((d: object) => this.createMapMarkerGroup(d as GlobeMapPoint))
       .customThreeObjectUpdate((obj, d) =>
-        this.updateMapMarkerGroup(
-          obj as THREE.Group,
-          d as GlobeMapPoint,
-          globe.getGlobeRadius(),
-        ),
+        this.updateMapMarkerGroup(obj as THREE.Group, d as GlobeMapPoint, globe.getGlobeRadius()),
       );
 
-    globe.onZoom((pov) => {
-      const { altitude, lat, lng } = pov as {
-        altitude: number;
-        lat: number;
-        lng: number;
-      };
-      if (this.dayNightMaterial) {
-        this.dayNightMaterial.uniforms['globeRotation'].value.set(lng, lat);
-      }
-      this.onGlobeAltitudeChanged(globe, altitude);
-    });
-
-    globe.onCustomLayerClick((point) => {
-      const p = point as GlobeMapPoint | null;
-      if (!p) return;
-      void this.onMapMarkerClicked(p);
-    });
-
-    globe.onCustomLayerHover((point) => {
-      this.handleCustomLayerHover(point);
-    });
-
-    globe.onGlobeReady(() => {
-      this.applyRendererPerformance(globe);
-      this.configureBloom(globe);
-
-      {
-        const controlsEarly = globe.controls?.();
-        if (controlsEarly) {
-          const globeR = globe.getGlobeRadius();
-          controlsEarly.minDistance = globeR * (1 + this.minCameraAltitude);
-        }
-      }
-
-      const mat = createDayNightGlobeMaterial(
-        preload.dayTex,
-        preload.nightTex,
-        this.globeDayTextureBloomCap,
-      );
-      this.dayNightMaterial = mat;
-      const [sx, sy] = sunSubSolarPoint(Date.now());
-      mat.uniforms['sunPosition'].value.set(sx, sy);
-      const pov = globe.pointOfView();
-      mat.uniforms['globeRotation'].value.set(pov.lng, pov.lat);
-      globe.globeMaterial(mat);
-
-      queueMicrotask(() => {
-        if (!this.alive || !this.globe) return;
-        this.applyFocusModeRendering({ syncLayers: false });
-      });
-
-      this.rotateTimer = setTimeout(() => {
-        this.autoRotateEnabled = true;
-        const c = globe.controls?.();
-        if (c) {
-          c.enableDamping = true;
-          c.dampingFactor = 0.06;
-          c.autoRotateSpeed = this.orbitAutoRotateSpeedDefault;
-        }
-        this.applyOrbitPolicies();
-      }, this.rotateDelayMs);
-
-      this.syncGlobeLayout();
-      this.refreshMapMarkersOnGlobe();
-
-      const scene = globe.scene();
-      this.introScene = scene;
-      this.introAnimationActive = false;
-      this.introElapsedMs = 0;
-      this.introLastFrameTime = null;
-      if (this.shouldSkipIntroAnimation()) {
-        scene.scale.setScalar(1);
-        scene.rotation.set(0, 0, 0);
-      } else {
-        scene.scale.setScalar(1e-6);
-        scene.setRotationFromAxisAngle(this.introRotAxis, Math.PI * 2);
-      }
-
-      this.dayNightTick();
-      this.onGlobeAltitudeChanged(globe, globe.pointOfView().altitude);
-      this.scheduleRevealGlobeAndStartIntro(globe);
-    });
-
+    this.configureGlobeInteractions(globe);
+    globe.onGlobeReady(() => this.handleGlobeReady(globe, preload));
     globe.pointOfView(
-      {
-        lat: this.initialGlobeLat,
-        lng: this.initialGlobeLng,
-        altitude: this.initialGlobeAltitude,
-      },
+      { lat: this.initialGlobeLat, lng: this.initialGlobeLng, altitude: this.initialGlobeAltitude },
       0,
     );
   }
@@ -869,44 +799,32 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       .polygonsTransitionDuration(0);
   }
 
+  private buildGlobePaths(): GlobePathDatum[] {
+    if (this.focusMode) {
+      return [];
+    }
+    const borders: GlobePathDatum[] = this.borderPaths ?? [];
+    if (!this.networkLayers.submarineCables) {
+      return borders;
+    }
+    const cables: GlobePathDatum[] = SUBMARINE_CABLES.map((cable) => ({
+      kind: 'cable' as const,
+      name: cable.name,
+      route: cable.route,
+      pnts: cable.pnts,
+    }));
+    return [...borders, ...cables];
+  }
+
   private applyPathsLayer(globe: GlobeInstance): void {
-    const borders: GlobePathDatum[] = this.focusMode ? [] : (this.borderPaths ?? []);
-    const cables: GlobePathDatum[] =
-      !this.focusMode && this.networkLayers.submarineCables
-        ? SUBMARINE_CABLES.map((cable) => ({
-            kind: 'cable' as const,
-            name: cable.name,
-            route: cable.route,
-            pnts: cable.pnts,
-          }))
-        : [];
-    const paths: GlobePathDatum[] = [...borders, ...cables];
     globe
-      .pathsData(paths)
+      .pathsData(this.buildGlobePaths())
       .pathPoints('pnts')
       .pathPointLat((p: [number, number]) => p[0])
       .pathPointLng((p: [number, number]) => p[1])
-      .pathPointAlt((path: object) => {
-        const datum = path as GlobePathDatum;
-        if (datum.kind === 'cable') return 0.012;
-        if (datum.style === 'glow1') return 0.0104;
-        if (datum.style === 'glow2') return 0.0108;
-        return 0.01;
-      })
-      .pathStroke((path: object) => {
-        const datum = path as GlobePathDatum;
-        if (datum.kind === 'cable') return 0.75;
-        if (datum.style === 'glow1') return 0.6;
-        if (datum.style === 'glow2') return 0.85;
-        return null;
-      })
-      .pathColor((path: object) => {
-        const datum = path as GlobePathDatum;
-        if (datum.kind === 'cable') return 'rgba(34, 211, 238, 0.72)';
-        if (datum.style === 'glow1') return 'rgba(150,225,255,0.22)';
-        if (datum.style === 'glow2') return 'rgba(130,210,240,0.14)';
-        return 'rgba(240,245,250,0.42)';
-      })
+      .pathPointAlt((path: object) => resolvePathAlt(path as GlobePathDatum))
+      .pathStroke((path: object) => resolvePathStroke(path as GlobePathDatum))
+      .pathColor((path: object) => resolvePathColor(path as GlobePathDatum))
       .pathLabel((path: object) => {
         const datum = path as GlobePathDatum;
         return datum.kind === 'cable' ? formatCableLabel(datum) : '';
@@ -1045,15 +963,13 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   }
 
   private polarToPosition(
-    lat: number,
-    lng: number,
-    relAltitude: number,
+    coords: { lat: number; lng: number; relAltitude: number },
     globeRadius: number,
     target: THREE.Vector3,
   ): void {
-    const phi = THREE.MathUtils.degToRad(90 - lat);
-    const theta = THREE.MathUtils.degToRad(90 - lng);
-    const r = globeRadius * (1 + relAltitude);
+    const phi = THREE.MathUtils.degToRad(90 - coords.lat);
+    const theta = THREE.MathUtils.degToRad(90 - coords.lng);
+    const r = globeRadius * (1 + coords.relAltitude);
     const sinPhi = Math.sin(phi);
     target.set(
       r * sinPhi * Math.cos(theta),
@@ -1195,7 +1111,11 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     );
     const pxPerDeg = (2 * Math.PI * globeRadius) / 360;
 
-    this.polarToPosition(d.latitude, d.longitude, 0, globeRadius, group.position);
+    this.polarToPosition(
+      { lat: d.latitude, lng: d.longitude, relAltitude: 0 },
+      globeRadius,
+      group.position,
+    );
 
     this.tmpGlobeCenter.set(0, 0, 0);
     if (group.parent) {
@@ -1288,34 +1208,35 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.globe.width(w).height(h);
   }
 
+  private findOutagePointByMarkerId(markerId: string | null): GlobeOutagePoint | null {
+    if (!markerId || this.outagePoints.length === 0) {
+      return null;
+    }
+    return this.outagePoints.find((p) => p.markerId === markerId) ?? null;
+  }
+
   private syncSelectedMapFocus(): void {
     if (this.focusMode) {
       return;
     }
-
     const outageId = this.selectedOutage?.markerId ?? null;
-    const idx =
-      outageId === null || !this.outagePoints.length
-        ? -1
-        : this.outagePoints.findIndex((p) => p.markerId === outageId);
-
-    if (outageId && idx >= 0) {
-      if (!this.globe) return;
-      if (this.lastFocusedMarkerId === outageId) return;
-      const target = this.outagePoints[idx]!;
-      this.globe.pointOfView(
-        {
-          lat: target.latitude,
-          lng: target.longitude,
-          altitude: this.focusOutageCameraAltitude(),
-        },
-        this.selectedFocusTransitionMs,
-      );
-      this.lastFocusedMarkerId = outageId;
+    const target = this.findOutagePointByMarkerId(outageId);
+    if (!target) {
+      this.lastFocusedMarkerId = null;
       return;
     }
-
-    this.lastFocusedMarkerId = null;
+    if (!this.globe || this.lastFocusedMarkerId === target.markerId) {
+      return;
+    }
+    this.globe.pointOfView(
+      {
+        lat: target.latitude,
+        lng: target.longitude,
+        altitude: this.focusOutageCameraAltitude(),
+      },
+      this.selectedFocusTransitionMs,
+    );
+    this.lastFocusedMarkerId = target.markerId;
   }
 
   private currentMarkerBaseRadius(): number {
@@ -1367,29 +1288,4 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     
     return hLinearTop + THREE.MathUtils.clamp(tLog, 0, 1) * (h1 - hLinearTop);
   }
-}
-
-function geojsonToBorderPaths(features: GeoFeature[]): BorderPath[] {
-  const paths: BorderPath[] = [];
-
-  function addRing(coords: [number, number][]): void {
-    if (!coords || coords.length < 2) return;
-    const pnts = coords.map(([lng, lat]) => [lat, lng] as [number, number]);
-    paths.push({ kind: 'border', pnts, style: 'base' });
-    paths.push({ kind: 'border', pnts, style: 'glow1' });
-    paths.push({ kind: 'border', pnts, style: 'glow2' });
-  }
-
-  for (const f of features) {
-    const g = f.geometry;
-    if (!g) continue;
-    if (g.type === 'Polygon') {
-      const rings = g.coordinates as [number, number][][];
-      rings.forEach(addRing);
-    } else if (g.type === 'MultiPolygon') {
-      const polys = g.coordinates as [number, number][][][];
-      polys.forEach((poly) => poly.forEach(addRing));
-    }
-  }
-  return paths;
 }

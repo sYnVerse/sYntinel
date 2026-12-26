@@ -264,58 +264,61 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
   });
 
   describe('StatusGator v3 integration', () => {
+    function handleStatusGatorFixtureRequest(url: string): Response {
+      if (url === 'https://statusgator.com/api/v3/boards') {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'board-1' }, { id: 'board-2' }, { id: 'board-3' }] }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://statusgator.com/api/v3/boards/board-1/monitors') {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'mon-1',
+                display_name: 'Cloudflare Berlin',
+                filtered_status: 'down',
+                last_details: 'Major DNS outage',
+                home_url: 'https://www.cloudflarestatus.com',
+                updated_at: '2026-01-01T12:00:00Z',
+              },
+              {
+                id: 'mon-2',
+                name: 'OpenAI API',
+                unfiltered_status: 'maintenance',
+                last_message: 'Scheduled maintenance',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://statusgator.com/api/v3/boards/board-2/monitors') {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'mon-1', display_name: 'Cloudflare Berlin Duplicate', filtered_status: 'up' },
+              {
+                id: 'mon-3',
+                attributes: { name: 'Azure Core', status: 'warn', description: 'Latency spikes' },
+                icon_url: 'https://example.com/azure.png',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://statusgator.com/api/v3/boards/board-3/monitors') {
+        return new Response('Server error', { status: 500 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+
     it('fetches boards and monitors in parallel, deduplicates, and maps statuses', async () => {
-      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === 'https://statusgator.com/api/v3/boards') {
-          return new Response(
-            JSON.stringify({ data: [{ id: 'board-1' }, { id: 'board-2' }, { id: 'board-3' }] }),
-            { status: 200 },
-          );
-        }
-        if (url === 'https://statusgator.com/api/v3/boards/board-1/monitors') {
-          return new Response(
-            JSON.stringify({
-              data: [
-                {
-                  id: 'mon-1',
-                  display_name: 'Cloudflare Berlin',
-                  filtered_status: 'down',
-                  last_details: 'Major DNS outage',
-                  home_url: 'https://www.cloudflarestatus.com',
-                  updated_at: '2026-01-01T12:00:00Z',
-                },
-                {
-                  id: 'mon-2',
-                  name: 'OpenAI API',
-                  unfiltered_status: 'maintenance',
-                  last_message: 'Scheduled maintenance',
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        }
-        if (url === 'https://statusgator.com/api/v3/boards/board-2/monitors') {
-          return new Response(
-            JSON.stringify({
-              data: [
-                { id: 'mon-1', display_name: 'Cloudflare Berlin Duplicate', filtered_status: 'up' },
-                {
-                  id: 'mon-3',
-                  attributes: { name: 'Azure Core', status: 'warn', description: 'Latency spikes' },
-                  icon_url: 'https://example.com/azure.png',
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        }
-        if (url === 'https://statusgator.com/api/v3/boards/board-3/monitors') {
-          return new Response('Server error', { status: 500 });
-        }
-        return new Response('Not Found', { status: 404 });
-      });
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) =>
+        handleStatusGatorFixtureRequest(String(input)),
+      );
 
       const res = await worker.fetch(
         makeRequest('/api/outages'),
@@ -376,65 +379,54 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       }
     });
 
-    function mockPublicFeedResponses(): void {
-      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-        const parsedUrl = new URL(String(input));
-        const { hostname, pathname } = parsedUrl;
-        if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
-          return new Response(JSON.stringify([]), { status: 200 });
-        }
-        if (hostname === 'health.aws.amazon.com' && pathname === '/public/currentevents') {
-          return new Response(JSON.stringify([]), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-        if (hostname === 'slack-status.com' && pathname === '/api/v2.0.0/current') {
-          return new Response(
-            JSON.stringify({ status: 'ok', active_incidents: [] }),
-            { status: 200 },
-          );
-        }
-        if (hostname === 'status.stripe.com' && pathname === '/current') {
-          return new Response(
-            JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }),
-            { status: 200 },
-          );
-        }
-        if (hostname === 'www.google.com' && pathname === '/appsstatus/dashboard/incidents.json') {
-          return new Response(JSON.stringify([]), { status: 200 });
-        }
-        if (hostname === 'azure.status.microsoft' && pathname === '/en-us/status/feed/') {
-          return new Response(
+    function respondForPublicFeed(parsedUrl: URL): Response {
+      const { hostname, pathname } = parsedUrl;
+      const staticRoutes: Record<string, () => Response> = {
+        'status.cloud.google.com/incidents.json': () => new Response(JSON.stringify([]), { status: 200 }),
+        'health.aws.amazon.com/public/currentevents': () =>
+          new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        'slack-status.com/api/v2.0.0/current': () =>
+          new Response(JSON.stringify({ status: 'ok', active_incidents: [] }), { status: 200 }),
+        'status.stripe.com/current': () =>
+          new Response(JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }), { status: 200 }),
+        'www.google.com/appsstatus/dashboard/incidents.json': () => new Response(JSON.stringify([]), { status: 200 }),
+        'azure.status.microsoft/en-us/status/feed/': () =>
+          new Response(
             '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Azure Status</title><lastBuildDate>Sun, 20 Dec 2026 12:00:00 GMT</lastBuildDate></channel></rss>',
             { status: 200, headers: { 'Content-Type': 'text/xml' } },
-          );
-        }
-        if (hostname === 'status.cloud.microsoft' && pathname === '/api/posts/m365Consumer') {
-          return new Response(
+          ),
+        'status.cloud.microsoft/api/posts/m365Consumer': () =>
+          new Response(
             JSON.stringify([
               { ServiceDisplayName: 'Microsoft 365 (Consumer)', Status: 'Operational' },
               { ServiceDisplayName: 'Outlook.com', Status: 'Operational' },
             ]),
             { status: 200 },
-          );
-        }
-        if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
-          return new Response(JSON.stringify({ data: [] }), { status: 200 });
-        }
-        if (pathname.endsWith('/api/v2/summary.json')) {
-          return new Response(
-            JSON.stringify({
-              page: { updated_at: '2026-12-19T12:00:00Z' },
-              status: { indicator: 'none', description: 'All Systems Operational' },
-              incidents: [],
-              components: [],
-            }),
-            { status: 200 },
-          );
-        }
-        return new Response('Not Found', { status: 404 });
-      });
+          ),
+      };
+      const exactHandler = staticRoutes[`${hostname}${pathname}`];
+      if (exactHandler) return exactHandler();
+      if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (pathname.endsWith('/api/v2/summary.json')) {
+        return new Response(
+          JSON.stringify({
+            page: { updated_at: '2026-12-19T12:00:00Z' },
+            status: { indicator: 'none', description: 'All Systems Operational' },
+            incidents: [],
+            components: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+
+    function mockPublicFeedResponses(): void {
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) =>
+        respondForPublicFeed(new URL(String(input))),
+      );
     }
 
     it('returns live public-feeds with 60s caching headers and reuses caches.default on subsequent hits', async () => {
@@ -516,9 +508,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         }
         if (url === 'https://statusgator.com/api/v3/boards/b1/monitors') {
           return new Response(
-            JSON.stringify({
-              data: [{ id: 'm1', display_name: 'GitHub', filtered_status: 'up' }],
-            }),
+            JSON.stringify({ data: [{ id: 'm1', display_name: 'GitHub', filtered_status: 'up' }] }),
             { status: 200 },
           );
         }
@@ -532,62 +522,13 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       // Case 2: Both Pingdom and StatusGator fail, public-feeds succeeds
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
         const parsedUrl = new URL(String(input));
-        const { hostname, pathname } = parsedUrl;
-        if (hostname === 'api.pingdom.com' && pathname === '/api/3.1/checks') {
+        if (parsedUrl.hostname === 'api.pingdom.com') {
           return new Response('Unauthorized', { status: 401 });
         }
-        if (hostname === 'statusgator.com') {
+        if (parsedUrl.hostname === 'statusgator.com') {
           return new Response('Bad Gateway', { status: 502 });
         }
-        if (hostname === 'status.cloud.google.com' && pathname === '/incidents.json') {
-          return new Response(JSON.stringify([]), { status: 200 });
-        }
-        if (hostname === 'health.aws.amazon.com' && pathname === '/public/currentevents') {
-          return new Response(JSON.stringify([]), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-        if (hostname === 'slack-status.com' && pathname === '/api/v2.0.0/current') {
-          return new Response(
-            JSON.stringify({ status: 'ok', active_incidents: [] }),
-            { status: 200 },
-          );
-        }
-        if (hostname === 'status.stripe.com' && pathname === '/current') {
-          return new Response(
-            JSON.stringify({ largestatus: 'up', message: 'All operational', statuses: {} }),
-            { status: 200 },
-          );
-        }
-        if (hostname === 'www.google.com' && pathname === '/appsstatus/dashboard/incidents.json') {
-          return new Response(JSON.stringify([]), { status: 200 });
-        }
-        if (hostname === 'azure.status.microsoft' && pathname === '/en-us/status/feed/') {
-          return new Response(
-            '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Azure Status</title><lastBuildDate>Sun, 20 Dec 2026 12:00:00 GMT</lastBuildDate></channel></rss>',
-            { status: 200, headers: { 'Content-Type': 'text/xml' } },
-          );
-        }
-        if (hostname === 'status.cloud.microsoft' && pathname === '/api/posts/m365Consumer') {
-          return new Response(
-            JSON.stringify([
-              { ServiceDisplayName: 'Microsoft 365 (Consumer)', Status: 'Operational' },
-              { ServiceDisplayName: 'Outlook.com', Status: 'Operational' },
-            ]),
-            { status: 200 },
-          );
-        }
-        if (hostname === 'api.ioda.inetintel.cc.gatech.edu') {
-          return new Response(JSON.stringify({ data: [] }), { status: 200 });
-        }
-        if (pathname.endsWith('/api/v2/summary.json')) {
-          return new Response(
-            JSON.stringify({ status: { indicator: 'none', description: 'Operational' } }),
-            { status: 200 },
-          );
-        }
-        return new Response('Not Found', { status: 404 });
+        return respondForPublicFeed(parsedUrl);
       });
 
       const publicRes = await worker.fetch(makeRequest('/api/outages'), env, dummyCtx);
@@ -629,124 +570,60 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       let nextSnapshotId = 1;
       let nextTransitionId = 1;
 
-      const exec = (query: string, params: unknown[]): D1Result<any> => {
-        const sql = query.replace(/\s+/g, ' ').trim();
-        if (sql.startsWith('SELECT MAX(recorded_at) AS latest FROM status_snapshots')) {
-          const latest =
-            snapshots.length > 0 ? Math.max(...snapshots.map((r) => r.recorded_at)) : null;
-          return {
-            success: true,
-            results: [{ latest }],
-          };
-        }
-        if (sql === 'SELECT service_id, status FROM service_latest_status') {
-          return {
-            success: true,
-            results: Array.from(latestStatuses.values()).map((r) => ({
-              service_id: r.service_id,
-              status: r.status,
-            })),
-          };
-        }
-        if (
-          sql.startsWith(
-            'INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE',
-          )
-        ) {
-          const [service_id, status, recorded_at] = params as [
-            string,
-            'up' | 'degraded' | 'down',
-            number,
-          ];
+      const execWrite = (sql: string, params: unknown[]): D1Result<any> | null => {
+        if (sql.startsWith('INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE')) {
+          const [service_id, status, recorded_at] = params as [string, 'up' | 'degraded' | 'down', number];
           latestStatuses.set(service_id, { service_id, status, recorded_at });
           return { success: true, results: [] };
         }
         if (sql.startsWith('INSERT INTO status_snapshots')) {
           const [service_id, service_name, provider, status, latency_ms, recorded_at] = params as [
-            string,
-            string,
-            string,
-            'up' | 'degraded' | 'down',
-            number,
-            number,
+            string, string, string, 'up' | 'degraded' | 'down', number, number,
           ];
-          snapshots.push({
-            id: nextSnapshotId++,
-            service_id,
-            service_name,
-            provider,
-            status,
-            latency_ms,
-            recorded_at,
-          });
+          snapshots.push({ id: nextSnapshotId++, service_id, service_name, provider, status, latency_ms, recorded_at });
           return { success: true, results: [] };
         }
         if (sql.startsWith('INSERT INTO status_transitions')) {
-          const [
-            service_id,
-            service_name,
-            provider,
-            previous_status,
-            next_status,
-            latency_ms,
-            summary,
-            transitioned_at,
-          ] = params as [
-            string,
-            string,
-            string,
-            'up' | 'degraded' | 'down' | null,
-            'up' | 'degraded' | 'down',
-            number,
-            string,
-            number,
+          const [service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at] = params as [
+            string, string, string, 'up' | 'degraded' | 'down' | null, 'up' | 'degraded' | 'down', number, string, number,
           ];
-          transitions.push({
-            id: nextTransitionId++,
-            service_id,
-            service_name,
-            provider,
-            previous_status,
-            next_status,
-            latency_ms,
-            summary,
-            transitioned_at,
-          });
+          transitions.push({ id: nextTransitionId++, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at });
           return { success: true, results: [] };
         }
-        if (sql.startsWith('DELETE FROM status_snapshots')) {
+        if (sql.startsWith('DELETE FROM status_snapshots') || sql.startsWith('DELETE FROM status_transitions')) {
           return { success: true, results: [] };
         }
-        if (sql.startsWith('DELETE FROM status_transitions')) {
-          return { success: true, results: [] };
+        return null;
+      };
+
+      const execRead = (sql: string, params: unknown[]): D1Result<any> => {
+        if (sql.startsWith('SELECT MAX(recorded_at) AS latest FROM status_snapshots')) {
+          const latest = snapshots.length > 0 ? Math.max(...snapshots.map((r) => r.recorded_at)) : null;
+          return { success: true, results: [{ latest }] };
+        }
+        if (sql === 'SELECT service_id, status FROM service_latest_status') {
+          return {
+            success: true,
+            results: Array.from(latestStatuses.values()).map((r) => ({ service_id: r.service_id, status: r.status })),
+          };
         }
         if (sql.includes('FROM status_snapshots WHERE service_id = ?')) {
           const [serviceId, startMs, endMs] = params as [string, number, number];
           return {
             success: true,
-            results: snapshots.filter(
-              (r) => r.service_id === serviceId && r.recorded_at >= startMs && r.recorded_at <= endMs,
-            ),
+            results: snapshots.filter((r) => r.service_id === serviceId && r.recorded_at >= startMs && r.recorded_at <= endMs),
           };
         }
         if (sql.includes('FROM status_snapshots WHERE recorded_at >= ?')) {
           const [startMs, endMs] = params as [number, number];
-          return {
-            success: true,
-            results: snapshots.filter((r) => r.recorded_at >= startMs && r.recorded_at <= endMs),
-          };
+          return { success: true, results: snapshots.filter((r) => r.recorded_at >= startMs && r.recorded_at <= endMs) };
         }
         if (sql.includes('FROM status_transitions WHERE service_id = ?')) {
           const [serviceId, startMs, endMs, limit] = params as [string, number, number, number];
           return {
             success: true,
             results: transitions
-              .filter(
-                (r) =>
-                  r.service_id === serviceId &&
-                  r.transitioned_at >= startMs &&
-                  r.transitioned_at <= endMs,
-              )
+              .filter((r) => r.service_id === serviceId && r.transitioned_at >= startMs && r.transitioned_at <= endMs)
               .slice(0, limit),
           };
         }
@@ -760,6 +637,11 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           };
         }
         return { success: true, results: [] };
+      };
+
+      const exec = (query: string, params: unknown[]): D1Result<any> => {
+        const sql = query.replace(/\s+/g, ' ').trim();
+        return execWrite(sql, params) ?? execRead(sql, params);
       };
 
       const makeStmt = (query: string, params: unknown[] = []): D1PreparedStatement => ({
@@ -1008,22 +890,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       );
     });
 
-    it('cancels unconsumed cloned response body on edge-cached public-feeds hit when D1 is fresh (< 5m)', async () => {
-      const mock = createMockWorkerD1();
-      const baseNow = Date.UTC(2026, 11, 19, 14, 0, 0);
-      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
-
-      // Seed a fresh snapshot (1 minute ago, well within the 5m warm-seed window).
-      mock.snapshots.push({
-        id: 1,
-        recorded_at: baseNow - 60 * 1000,
-        service_id: 'statuspage-github',
-        service_name: 'GitHub',
-        status: 'up',
-        latency_ms: 42,
-        provider: 'public-feeds',
-      });
-
+    function createCachedOutagesFixture(baseNow: number) {
       const cachedOutages: OutageDto[] = [
         {
           id: 'statuspage-github',
@@ -1041,42 +908,40 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           timestamp: baseNow,
         },
       ];
-
-      const cloned = new Response(JSON.stringify(cachedOutages), {
+      const init = {
         status: 200,
         headers: {
           'Content-Type': 'application/json',
           'X-sYntinel-Mode': 'live',
           'X-sYntinel-Provider': 'public-feeds',
         },
-      });
-      const cancelSpy = vi.spyOn(cloned.body!, 'cancel');
-      const cached = new Response(JSON.stringify(cachedOutages), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-sYntinel-Mode': 'live',
-          'X-sYntinel-Provider': 'public-feeds',
-        },
-      });
+      };
+      const cloned = new Response(JSON.stringify(cachedOutages), init);
+      const cached = new Response(JSON.stringify(cachedOutages), init);
       vi.spyOn(cached, 'clone').mockReturnValue(cloned);
+      return { cached, cloned };
+    }
 
+    it('cancels unconsumed cloned response body on edge-cached public-feeds hit when D1 is fresh (< 5m)', async () => {
+      const mock = createMockWorkerD1();
+      const baseNow = Date.UTC(2026, 11, 19, 14, 0, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      mock.snapshots.push({
+        id: 1, recorded_at: baseNow - 60 * 1000, service_id: 'statuspage-github',
+        service_name: 'GitHub', status: 'up', latency_ms: 42, provider: 'public-feeds',
+      });
+
+      const { cached, cloned } = createCachedOutagesFixture(baseNow);
+      const cancelSpy = vi.spyOn(cloned.body!, 'cancel');
       const originalCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
       Object.defineProperty(globalThis, 'caches', {
         configurable: true,
-        value: {
-          default: {
-            match: vi.fn().mockResolvedValue(cached),
-            put: vi.fn().mockResolvedValue(undefined),
-          },
-        },
+        value: { default: { match: vi.fn().mockResolvedValue(cached), put: vi.fn().mockResolvedValue(undefined) } },
       });
 
       const waitUntilPromises: Promise<unknown>[] = [];
       const ctx: ExecutionContext = {
-        waitUntil: (p: Promise<unknown>) => {
-          waitUntilPromises.push(p);
-        },
+        waitUntil: (p: Promise<unknown>) => { waitUntilPromises.push(p); },
         passThroughOnException: () => {},
       };
 
@@ -1085,7 +950,6 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
         await Promise.all(waitUntilPromises);
-
         expect(cancelSpy).toHaveBeenCalledTimes(1);
         expect(mock.snapshots.length).toBe(1);
       } finally {

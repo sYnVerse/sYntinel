@@ -30,6 +30,27 @@ export function countActiveNetworkLayers(layers: GlobeNetworkLayers): number {
   return count;
 }
 
+function readStoredLayerBoolean(
+  record: Record<string, unknown>,
+  key: keyof GlobeNetworkLayers,
+  fallback: boolean,
+): boolean {
+  return typeof record[key] === 'boolean' ? (record[key] as boolean) : fallback;
+}
+
+function parseStoredNetworkLayers(raw: string, defaults: GlobeNetworkLayers): GlobeNetworkLayers {
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return defaults;
+  }
+  const record = parsed as Record<string, unknown>;
+  return {
+    blastRadiusArcs: readStoredLayerBoolean(record, 'blastRadiusArcs', defaults.blastRadiusArcs),
+    cloudRegionsIxps: readStoredLayerBoolean(record, 'cloudRegionsIxps', defaults.cloudRegionsIxps),
+    submarineCables: readStoredLayerBoolean(record, 'submarineCables', defaults.submarineCables),
+  };
+}
+
 export function loadGlobeNetworkLayers(): GlobeNetworkLayers {
   const defaults = createDefaultGlobeNetworkLayers();
   try {
@@ -37,28 +58,7 @@ export function loadGlobeNetworkLayers(): GlobeNetworkLayers {
       return defaults;
     }
     const raw = localStorage.getItem(GLOBE_NETWORK_LAYERS_STORAGE_KEY);
-    if (!raw) {
-      return defaults;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return defaults;
-    }
-    const record = parsed as Record<string, unknown>;
-    return {
-      blastRadiusArcs:
-        typeof record['blastRadiusArcs'] === 'boolean'
-          ? record['blastRadiusArcs']
-          : defaults.blastRadiusArcs,
-      cloudRegionsIxps:
-        typeof record['cloudRegionsIxps'] === 'boolean'
-          ? record['cloudRegionsIxps']
-          : defaults.cloudRegionsIxps,
-      submarineCables:
-        typeof record['submarineCables'] === 'boolean'
-          ? record['submarineCables']
-          : defaults.submarineCables,
-    };
+    return raw ? parseStoredNetworkLayers(raw, defaults) : defaults;
   } catch {
     return defaults;
   }
@@ -446,18 +446,31 @@ const DEPENDENCY_MAP: Readonly<Record<InfraProviderKey, readonly string[]>> = {
   digitalocean: ['heroku', 'vercel'],
 };
 
+const INFRA_PROVIDER_RULES: ReadonlyArray<{
+  key: InfraProviderKey;
+  patterns: ReadonlyArray<string | RegExp>;
+}> = [
+  { key: 'cloudflare', patterns: ['cloudflare', '1.1.1.1'] },
+  { key: 'aws', patterns: [/\baws\b/, 'amazon', 'route53', 'route 53'] },
+  { key: 'gcp', patterns: [/\bgcp\b/, 'google cloud', 'bigquery'] },
+  { key: 'dns', patterns: [/\bdns\b/, 'nameserver'] },
+  { key: 'azure', patterns: ['azure'] },
+  { key: 'github', patterns: ['github'] },
+  { key: 'twilio', patterns: ['twilio'] },
+  { key: 'vercel', patterns: ['vercel'] },
+  { key: 'digitalocean', patterns: ['digitalocean', 'digital ocean'] },
+];
+
+function matchesPattern(haystack: string, pattern: string | RegExp): boolean {
+  return typeof pattern === 'string' ? haystack.includes(pattern) : pattern.test(haystack);
+}
+
 function matchInfraProvider(outage: GlobeOutagePoint): InfraProviderKey | null {
   const haystack = `${outage.service} ${outage.title} ${outage.platform}`.toLowerCase();
-  if (haystack.includes('cloudflare') || haystack.includes('1.1.1.1')) return 'cloudflare';
-  if (/\baws\b/.test(haystack) || haystack.includes('amazon') || haystack.includes('route53') || haystack.includes('route 53')) return 'aws';
-  if (/\bgcp\b/.test(haystack) || haystack.includes('google cloud') || haystack.includes('bigquery')) return 'gcp';
-  if (/\bdns\b/.test(haystack) || haystack.includes('nameserver')) return 'dns';
-  if (haystack.includes('azure')) return 'azure';
-  if (haystack.includes('github')) return 'github';
-  if (haystack.includes('twilio')) return 'twilio';
-  if (haystack.includes('vercel')) return 'vercel';
-  if (haystack.includes('digitalocean') || haystack.includes('digital ocean')) return 'digitalocean';
-  return null;
+  const rule = INFRA_PROVIDER_RULES.find((entry) =>
+    entry.patterns.some((pattern) => matchesPattern(haystack, pattern)),
+  );
+  return rule ? rule.key : null;
 }
 
 function matchesTargetKeyword(outage: GlobeOutagePoint, keyword: string): boolean {
@@ -480,88 +493,108 @@ function isZeroDistance(a: GlobeOutagePoint, b: GlobeOutagePoint): boolean {
   return Math.abs(a.latitude - b.latitude) < 1e-4 && Math.abs(a.longitude - b.longitude) < 1e-4;
 }
 
+interface RankedSource {
+  outage: GlobeOutagePoint;
+  key: InfraProviderKey;
+}
+
+interface ArcAccumulator {
+  arcs: BlastRadiusArc[];
+  seenPairs: Set<string>;
+}
+
+function isAffectedOutage(outage: GlobeOutagePoint): boolean {
+  const isImpacted = outage.status === 'down' || outage.status === 'degraded';
+  return isImpacted && isValidCoordinatePair(outage.latitude, outage.longitude);
+}
+
+function rankInfraSources(affected: readonly GlobeOutagePoint[]): RankedSource[] {
+  return affected
+    .map((outage) => ({ outage, key: matchInfraProvider(outage) }))
+    .filter((entry): entry is RankedSource => entry.key !== null)
+    .sort((a, b) => {
+      if (a.outage.status === b.outage.status) return 0;
+      return a.outage.status === 'down' ? -1 : 1;
+    });
+}
+
+function tryAddArc(acc: ArcAccumulator, source: GlobeOutagePoint, target: GlobeOutagePoint): void {
+  if (acc.arcs.length >= MAX_BLAST_RADIUS_ARCS) return;
+  if (source.markerId === target.markerId || isZeroDistance(source, target)) return;
+
+  const pairKey = `${source.markerId}->${target.markerId}`;
+  if (acc.seenPairs.has(pairKey)) return;
+  acc.seenPairs.add(pairKey);
+
+  acc.arcs.push({
+    severity: source.status === 'down' ? 'down' : 'degraded',
+    sourceLabel: source.title || source.service,
+    targetLabel: target.title || target.service,
+    startLat: source.latitude,
+    startLng: source.longitude,
+    endLat: target.latitude,
+    endLng: target.longitude,
+  });
+}
+
+function addDependencyArcsForSource(
+  acc: ArcAccumulator,
+  entry: RankedSource,
+  affected: readonly GlobeOutagePoint[],
+): void {
+  const targetKeywords = DEPENDENCY_MAP[entry.key];
+  for (const target of affected) {
+    if (acc.arcs.length >= MAX_BLAST_RADIUS_ARCS) return;
+    if (target.markerId === entry.outage.markerId) continue;
+    if (targetKeywords.some((kw) => matchesTargetKeyword(target, kw))) {
+      tryAddArc(acc, entry.outage, target);
+    }
+  }
+}
+
+function addCoreFanoutArcsForSource(
+  acc: ArcAccumulator,
+  entry: RankedSource,
+  affected: readonly GlobeOutagePoint[],
+): void {
+  if (!CORE_INFRA_PROVIDERS.has(entry.key)) return;
+  for (const target of affected) {
+    if (acc.arcs.length >= MAX_BLAST_RADIUS_ARCS) return;
+    if (target.markerId === entry.outage.markerId) continue;
+    if (matchInfraProvider(target) === entry.key) continue;
+    if (acc.seenPairs.has(`${target.markerId}->${entry.outage.markerId}`)) continue;
+    tryAddArc(acc, entry.outage, target);
+  }
+}
+
 /**
  * Computes directed blast-radius arcs from degraded/down infrastructure providers
  * to affected dependent services present in `outages`.
  */
 export function buildBlastRadiusArcs(outages: readonly GlobeOutagePoint[]): BlastRadiusArc[] {
-  const affected = outages.filter(
-    (o) =>
-      (o.status === 'down' || o.status === 'degraded') &&
-      isValidCoordinatePair(o.latitude, o.longitude),
-  );
-
+  const affected = outages.filter(isAffectedOutage);
   if (affected.length < 2) {
     return [];
   }
 
   // Prioritize `down` providers ahead of `degraded` providers so the cap keeps the highest severity arcs.
-  const sources = affected
-    .map((outage) => ({ outage, key: matchInfraProvider(outage) }))
-    .filter((entry): entry is { outage: GlobeOutagePoint; key: InfraProviderKey } => entry.key !== null)
-    .sort((a, b) => {
-      if (a.outage.status === b.outage.status) return 0;
-      return a.outage.status === 'down' ? -1 : 1;
-    });
-
+  const sources = rankInfraSources(affected);
   if (sources.length === 0) {
     return [];
   }
 
-  const arcs: BlastRadiusArc[] = [];
-  const seenPairs = new Set<string>();
-
-  const tryAddArc = (source: GlobeOutagePoint, target: GlobeOutagePoint): boolean => {
-    if (arcs.length >= MAX_BLAST_RADIUS_ARCS) return false;
-    if (source.markerId === target.markerId) return false;
-    if (isZeroDistance(source, target)) return false;
-
-    const pairKey = `${source.markerId}->${target.markerId}`;
-    if (seenPairs.has(pairKey)) return false;
-    seenPairs.add(pairKey);
-
-    arcs.push({
-      severity: source.status === 'down' ? 'down' : 'degraded',
-      sourceLabel: source.title || source.service,
-      targetLabel: target.title || target.service,
-      startLat: source.latitude,
-      startLng: source.longitude,
-      endLat: target.latitude,
-      endLng: target.longitude,
-    });
-    return true;
-  };
-
+  const acc: ArcAccumulator = { arcs: [], seenPairs: new Set<string>() };
   // Pass 1: Explicit upstream -> downstream dependencies.
-  for (const { outage: source, key } of sources) {
-    if (arcs.length >= MAX_BLAST_RADIUS_ARCS) break;
-    const targetKeywords = DEPENDENCY_MAP[key];
-    for (const target of affected) {
-      if (arcs.length >= MAX_BLAST_RADIUS_ARCS) break;
-      if (target.markerId === source.markerId) continue;
-      if (targetKeywords.some((kw) => matchesTargetKeyword(target, kw))) {
-        tryAddArc(source, target);
-      }
-    }
+  for (const entry of sources) {
+    if (acc.arcs.length >= MAX_BLAST_RADIUS_ARCS) break;
+    addDependencyArcsForSource(acc, entry, affected);
   }
-
-  // Pass 2: For core infrastructure providers (Cloudflare, AWS, GCP, DNS, Azure),
-  // also link to any other degraded/down services so broad incidents (e.g. global-dns, solar-flare)
-  // always visualize blast radius cleanly.
-  for (const { outage: source, key } of sources) {
-    if (arcs.length >= MAX_BLAST_RADIUS_ARCS) break;
-    if (!CORE_INFRA_PROVIDERS.has(key)) continue;
-    for (const target of affected) {
-      if (arcs.length >= MAX_BLAST_RADIUS_ARCS) break;
-      if (target.markerId === source.markerId) continue;
-      const targetKey = matchInfraProvider(target);
-      if (targetKey === key) continue;
-      if (seenPairs.has(`${target.markerId}->${source.markerId}`)) continue;
-      tryAddArc(source, target);
-    }
+  // Pass 2: Core infrastructure fan-out to other impacted services.
+  for (const entry of sources) {
+    if (acc.arcs.length >= MAX_BLAST_RADIUS_ARCS) break;
+    addCoreFanoutArcsForSource(acc, entry, affected);
   }
-
-  return arcs;
+  return acc.arcs;
 }
 
 export function escapeHtml(raw: string): string {

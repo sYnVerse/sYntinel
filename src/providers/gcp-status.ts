@@ -104,6 +104,200 @@ function createAnchorPoints(nowMs: number, latencyMs: number): OutageDto[] {
   });
 }
 
+interface FallbackGcpLocation {
+  key: string;
+  latitude: number;
+  longitude: number;
+  uncertaintyKm: number;
+  label: string;
+}
+
+interface GcpIncidentBase {
+  incidentKey: string;
+  serviceName: string;
+  description: string;
+  link: string;
+  status: OutageStatus;
+  color: string;
+  latencyMs: number;
+  timestamp: number;
+}
+
+function isActiveGcpIncident(raw: unknown): raw is GcpIncident {
+  if (!raw || typeof raw !== 'object') return false;
+  const incident = raw as GcpIncident;
+  return !(typeof incident.end === 'string' && incident.end.trim().length > 0);
+}
+
+function getIncidentSourceLocations(incident: GcpIncident): GcpLocation[] {
+  if (
+    Array.isArray(incident.currently_affected_locations) &&
+    incident.currently_affected_locations.length > 0
+  ) {
+    return incident.currently_affected_locations;
+  }
+  return Array.isArray(incident.affected_locations) ? incident.affected_locations : [];
+}
+
+function readLocationHint(loc: GcpLocation): string {
+  return (typeof loc.title === 'string' && loc.title.trim()) || (typeof loc.id === 'string' && loc.id.trim()) || '';
+}
+
+function buildFallbackLocation(id: string, hint: string): FallbackGcpLocation | null {
+  const located = geolocateFromText(hint, { jitter: false });
+  if (!located) return null;
+  return {
+    key: (id || hint.toLowerCase()).replace(/[^a-z0-9_-]/g, '-'),
+    latitude: located.latitude,
+    longitude: located.longitude,
+    uncertaintyKm: located.uncertaintyKm ?? 50,
+    label: hint,
+  };
+}
+
+function resolveFallbackLocation(
+  loc: GcpLocation,
+  id: string,
+  fallbackLocations: FallbackGcpLocation[],
+): void {
+  const hint = readLocationHint(loc);
+  if (!hint) return;
+  const entry = buildFallbackLocation(id, hint);
+  if (entry && !fallbackLocations.some((f) => f.key === entry.key)) {
+    fallbackLocations.push(entry);
+  }
+}
+
+function classifyGcpLocation(
+  loc: GcpLocation,
+  matchedRegionIds: Set<string>,
+  fallbackLocations: FallbackGcpLocation[],
+): void {
+  if (!loc || typeof loc !== 'object') return;
+  const id = typeof loc.id === 'string' ? loc.id.trim().toLowerCase() : '';
+  if (id && Object.prototype.hasOwnProperty.call(GCP_REGION_COORDS, id)) {
+    matchedRegionIds.add(id);
+    return;
+  }
+  resolveFallbackLocation(loc, id, fallbackLocations);
+}
+
+function resolveGcpLocations(sourceLocations: GcpLocation[]): {
+  matchedRegionIds: Set<string>;
+  fallbackLocations: FallbackGcpLocation[];
+} {
+  const matchedRegionIds = new Set<string>();
+  const fallbackLocations: FallbackGcpLocation[] = [];
+  for (const loc of sourceLocations) {
+    classifyGcpLocation(loc, matchedRegionIds, fallbackLocations);
+  }
+  return { matchedRegionIds, fallbackLocations };
+}
+
+function buildGcpIncidentDto(
+  base: GcpIncidentBase,
+  point: { suffix: string; label: string; lat: number; lng: number; jitterKm: number; uncertaintyKm: number },
+): OutageDto {
+  const id = `gcp-${base.incidentKey}-${point.suffix}`;
+  const jittered = applyDeterministicJitter(point.lat, point.lng, point.jitterKm, id);
+  return {
+    id,
+    title: `GCP ${base.serviceName} (${point.label})`,
+    description: base.description,
+    link: base.link,
+    thumbnail: getThumbnailUrl('googlecloud', base.color),
+    latencyMs: base.latencyMs,
+    latitude: jittered.latitude,
+    longitude: jittered.longitude,
+    uncertaintyKm: point.uncertaintyKm,
+    platform: 'gcp',
+    status: base.status,
+    service: 'googlecloud',
+    timestamp: base.timestamp,
+  };
+}
+
+function buildGcpIncidentBase(
+  incident: GcpIncident,
+  index: number,
+  safeNow: number,
+  safeLatency: number,
+): GcpIncidentBase {
+  const status = mapGcpStatus(incident);
+  const serviceName =
+    typeof incident.service_name === 'string' && incident.service_name.trim()
+      ? incident.service_name.trim()
+      : 'Cloud';
+  const rawDesc =
+    incident.most_recent_update?.text ||
+    incident.external_desc ||
+    `Active Google Cloud ${status === 'down' ? 'outage' : 'disruption'} reported.`;
+  const parsedTime = Date.parse(incident.modified || incident.begin || '');
+
+  return {
+    incidentKey: (incident.id || incident.number || `${index}`).toString().replace(/[^a-zA-Z0-9_-]/g, '-'),
+    serviceName,
+    description: truncateText(rawDesc, 280),
+    link: resolveGcpLink(incident.uri),
+    status,
+    color: statusToColor(status),
+    latencyMs: safeLatency,
+    timestamp: Number.isFinite(parsedTime) ? parsedTime : safeNow,
+  };
+}
+
+function buildRegionalDtos(base: GcpIncidentBase, matchedRegionIds: Set<string>): OutageDto[] {
+  return Array.from(matchedRegionIds).map((regionId) => {
+    const coords = GCP_REGION_COORDS[regionId];
+    return buildGcpIncidentDto(base, {
+      suffix: regionId,
+      label: regionId,
+      lat: coords.latitude,
+      lng: coords.longitude,
+      jitterKm: 5,
+      uncertaintyKm: 25,
+    });
+  });
+}
+
+function buildFallbackDtos(base: GcpIncidentBase, fallbackLocations: FallbackGcpLocation[]): OutageDto[] {
+  return fallbackLocations.map((fb) =>
+    buildGcpIncidentDto(base, {
+      suffix: fb.key,
+      label: fb.label,
+      lat: fb.latitude,
+      lng: fb.longitude,
+      jitterKm: 5,
+      uncertaintyKm: fb.uncertaintyKm,
+    }),
+  );
+}
+
+function buildGlobalDto(base: GcpIncidentBase): OutageDto {
+  return buildGcpIncidentDto(base, {
+    suffix: 'global',
+    label: 'Global',
+    lat: GCP_GLOBAL_COORDS.latitude,
+    lng: GCP_GLOBAL_COORDS.longitude,
+    jitterKm: 25,
+    uncertaintyKm: GCP_GLOBAL_COORDS.uncertaintyKm,
+  });
+}
+
+function expandGcpIncident(incident: GcpIncident, index: number, safeNow: number, safeLatency: number): OutageDto[] {
+  const base = buildGcpIncidentBase(incident, index, safeNow, safeLatency);
+  const { matchedRegionIds, fallbackLocations } = resolveGcpLocations(
+    getIncidentSourceLocations(incident),
+  );
+  if (matchedRegionIds.size === 0 && fallbackLocations.length === 0) {
+    return [buildGlobalDto(base)];
+  }
+  return [
+    ...buildRegionalDtos(base, matchedRegionIds),
+    ...buildFallbackDtos(base, fallbackLocations),
+  ];
+}
+
 export function parseGcpIncidents(
   incidents: unknown,
   nowMs: number = Date.now(),
@@ -117,140 +311,11 @@ export function parseGcpIncidents(
   const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
   const results: OutageDto[] = [];
 
-  for (let i = 0; i < incidents.length; i++) {
-    const raw = incidents[i];
-    if (!raw || typeof raw !== 'object') continue;
-    const incident = raw as GcpIncident;
-
-    // Filter to active incidents only
-    if (typeof incident.end === 'string' && incident.end.trim().length > 0) continue;
-
-    const status = mapGcpStatus(incident);
-    const color = statusToColor(status);
-    const incidentKey = (incident.id || incident.number || `${i}`).toString().replace(/[^a-zA-Z0-9_-]/g, '-');
-    const serviceName =
-      typeof incident.service_name === 'string' && incident.service_name.trim()
-        ? incident.service_name.trim()
-        : 'Cloud';
-    const rawDesc =
-      incident.most_recent_update?.text ||
-      incident.external_desc ||
-      `Active Google Cloud ${status === 'down' ? 'outage' : 'disruption'} reported.`;
-    const description = truncateText(rawDesc, 280);
-    const link = resolveGcpLink(incident.uri);
-    const parsedTime = Date.parse(incident.modified || incident.begin || '');
-    const timestamp = Number.isFinite(parsedTime) ? parsedTime : safeNow;
-
-    const sourceLocations =
-      Array.isArray(incident.currently_affected_locations) &&
-      incident.currently_affected_locations.length > 0
-        ? incident.currently_affected_locations
-        : Array.isArray(incident.affected_locations)
-          ? incident.affected_locations
-          : [];
-
-    const matchedRegionIds = new Set<string>();
-    const fallbackLocations: Array<{ key: string; latitude: number; longitude: number; uncertaintyKm: number; label: string }> = [];
-    for (const loc of sourceLocations) {
-      if (!loc || typeof loc !== 'object') continue;
-      const id = typeof loc.id === 'string' ? loc.id.trim().toLowerCase() : '';
-      if (id && Object.prototype.hasOwnProperty.call(GCP_REGION_COORDS, id)) {
-        matchedRegionIds.add(id);
-        continue;
-      }
-      const hint = (typeof loc.title === 'string' && loc.title.trim()) || (typeof loc.id === 'string' && loc.id.trim()) || '';
-      if (!hint) continue;
-      const located = geolocateFromText(hint, { jitter: false });
-      if (located) {
-        const key = (id || hint.toLowerCase()).replace(/[^a-z0-9_-]/g, '-');
-        if (!fallbackLocations.some((f) => f.key === key)) {
-          fallbackLocations.push({
-            key,
-            latitude: located.latitude,
-            longitude: located.longitude,
-            uncertaintyKm: located.uncertaintyKm ?? 50,
-            label: hint,
-          });
-        }
-      }
+  incidents.forEach((raw, index) => {
+    if (isActiveGcpIncident(raw)) {
+      results.push(...expandGcpIncident(raw, index, safeNow, safeLatency));
     }
+  });
 
-    if (matchedRegionIds.size > 0 || fallbackLocations.length > 0) {
-      for (const regionId of matchedRegionIds) {
-        const coords = GCP_REGION_COORDS[regionId];
-        const jittered = applyDeterministicJitter(
-          coords.latitude,
-          coords.longitude,
-          5,
-          `gcp-${incidentKey}-${regionId}`,
-        );
-        results.push({
-          id: `gcp-${incidentKey}-${regionId}`,
-          title: `GCP ${serviceName} (${regionId})`,
-          description,
-          link,
-          thumbnail: getThumbnailUrl('googlecloud', color),
-          latencyMs: safeLatency,
-          latitude: jittered.latitude,
-          longitude: jittered.longitude,
-          uncertaintyKm: 25,
-          platform: 'gcp',
-          status,
-          service: 'googlecloud',
-          timestamp,
-        });
-      }
-      for (const fb of fallbackLocations) {
-        const jittered = applyDeterministicJitter(
-          fb.latitude,
-          fb.longitude,
-          5,
-          `gcp-${incidentKey}-${fb.key}`,
-        );
-        results.push({
-          id: `gcp-${incidentKey}-${fb.key}`,
-          title: `GCP ${serviceName} (${fb.label})`,
-          description,
-          link,
-          thumbnail: getThumbnailUrl('googlecloud', color),
-          latencyMs: safeLatency,
-          latitude: jittered.latitude,
-          longitude: jittered.longitude,
-          uncertaintyKm: fb.uncertaintyKm,
-          platform: 'gcp',
-          status,
-          service: 'googlecloud',
-          timestamp,
-        });
-      }
-    } else {
-      const jittered = applyDeterministicJitter(
-        GCP_GLOBAL_COORDS.latitude,
-        GCP_GLOBAL_COORDS.longitude,
-        25,
-        `gcp-${incidentKey}-global`,
-      );
-      results.push({
-        id: `gcp-${incidentKey}-global`,
-        title: `GCP ${serviceName} (Global)`,
-        description,
-        link,
-        thumbnail: getThumbnailUrl('googlecloud', color),
-        latencyMs: safeLatency,
-        latitude: jittered.latitude,
-        longitude: jittered.longitude,
-        uncertaintyKm: GCP_GLOBAL_COORDS.uncertaintyKm,
-        platform: 'gcp',
-        status,
-        service: 'googlecloud',
-        timestamp,
-      });
-    }
-  }
-
-  if (results.length === 0) {
-    return createAnchorPoints(safeNow, safeLatency);
-  }
-
-  return results;
+  return results.length > 0 ? results : createAnchorPoints(safeNow, safeLatency);
 }

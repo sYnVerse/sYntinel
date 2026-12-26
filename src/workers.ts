@@ -21,6 +21,7 @@ import {
   loadLatestStatusesMap,
   processAlertTransitions,
   resolveAlertConfig,
+  type AlertWebhookConfig,
 } from './alerting';
 import {
   buildBadgeResponse,
@@ -36,7 +37,7 @@ import {
   handleMcpRequest,
   handleMcpServerCardRequest,
 } from './mcp';
-import type { ServiceHistoryResponseDto } from './app/history.models';
+import type { ServiceHistoryResponseDto, ServiceStatus } from './app/history.models';
 import {
   RESTRICTIVE_DATA_COLLECTION,
   scrubBreadcrumb,
@@ -47,10 +48,13 @@ import {
 export type { OutageDto } from './app/outage.models';
 
 const PUBLIC_FEEDS_CACHE_URL = 'https://syntinel.internal/api/outages/public-feeds';
+const CUSTOM_PROBES_CACHE_URL = 'https://syntinel.internal/api/outages/custom-probes';
 const PUBLIC_FEEDS_CACHE_TTL_SECONDS = 60;
 const HISTORY_CACHE_TTL_SECONDS = 60;
 const WARM_SEED_CHECK_INTERVAL_MS = 60 * 1000;
 const WARM_SEED_MIN_AGE_MS = 5 * 60 * 1000;
+const STATUSGATOR_BASE_URL = 'https://statusgator.com/api/v3';
+const OPERATIONAL_DESCRIPTION = 'System operational. All health checks passing.';
 
 let lastWarmSeedCheckAt = 0;
 
@@ -84,14 +88,35 @@ export interface Env {
   };
 }
 
+interface OutageBatch {
+  outages: OutageDto[];
+  provider: string;
+}
+
+interface GeolocationOptions {
+  fallbackLat: number;
+  fallbackLng: number;
+  fallbackRadiusKm: number;
+  matchRadiusKm: number;
+}
+
+function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
 function resolveMonitoringCredentials(env: Env): {
   pingdom?: string;
   statusGator?: string;
 } {
   return {
-    pingdom: env.PINGDOM_API_KEY?.trim() || env.PINGDOM_API_TOKEN?.trim() || undefined,
-    statusGator:
-      env.STATUSGATOR_API_KEY?.trim() || env.STATUSGATOR_API_TOKEN?.trim() || undefined,
+    pingdom: firstNonEmpty(env.PINGDOM_API_KEY, env.PINGDOM_API_TOKEN),
+    statusGator: firstNonEmpty(env.STATUSGATOR_API_KEY, env.STATUSGATOR_API_TOKEN),
   };
 }
 
@@ -109,6 +134,18 @@ const MOCK_SERVICES = [
   { id: 'heroku', name: 'Heroku Cloud', service: 'heroku', baseLat: 44.0521, baseLng: -123.0868, link: 'https://status.heroku.com', logo: 'heroku' }
 ];
 
+type MockService = (typeof MOCK_SERVICES)[number];
+
+const AWS_COLLAPSE_SERVICES = new Set(['aws', 'vercel', 'heroku', 'slack']);
+
+interface RequestContext {
+  request: Request;
+  url: URL;
+  env: Env;
+  ctx: ExecutionContext;
+  origin: string;
+}
+
 export default Sentry.withSentry(
   (env: Env) => ({
     dsn: env.SENTRY_DSN,
@@ -123,151 +160,209 @@ export default Sentry.withSentry(
   }),
   {
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const origin = request.headers.get('Origin') || '*';
+      const origin = request.headers.get('Origin') || '*';
+      const url = new URL(request.url);
+      return routeRequest({ request, url, env, ctx, origin });
+    },
 
-    const url = new URL(request.url);
+    async scheduled(
+      controller: ScheduledController,
+      env: Env,
+      ctx: ExecutionContext,
+    ): Promise<void> {
+      if (!env.DB) {
+        console.warn('Scheduled history ingestion skipped: D1 DB binding is not configured.');
+        return;
+      }
 
-    // MCP discovery endpoints (SEP-1649 Server Card & SEP-1960 Manifest)
-    // Handled before global OPTIONS and static asset/SPA fallbacks so CORS,
-    // Allow, nosniff, and Cache-Control headers stay exact.
-    if (url.pathname === MCP_SERVER_CARD_PATH) {
-      return handleMcpServerCardRequest(request);
-    }
-
-    if (url.pathname === MCP_MANIFEST_PATH) {
-      return handleMcpManifestRequest(request);
-    }
-
-    // Handle CORS preflight
-    if (request.method === 'OPTIONS') {
-      const isMcp = url.pathname === '/mcp';
-      return new Response(null, {
-        headers: {
-          'Access-Control-Allow-Origin': origin,
-          'Access-Control-Allow-Methods': isMcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': isMcp
-            ? 'Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
-            : 'Content-Type, Authorization',
-          'Access-Control-Max-Age': '86400',
-        },
-      });
-    }
-
-    // MCP Streamable HTTP endpoint (read-only)
-    if (url.pathname === '/mcp') {
-      const response = await handleMcpRequest(request, env.DB);
-      return addCorsHeaders(response, origin, { mcp: true });
-    }
-
-    // API Routing
-    if (url.pathname === '/api/outages') {
-      const simulateParam = url.searchParams.get('simulate') || 'none';
-      const response = await handleGetOutages(env, simulateParam, ctx);
-      return addCorsHeaders(response, origin);
-    }
-
-    if (url.pathname === '/api/history' && request.method === 'GET') {
-      const response = await handleGetHistory(env, url);
-      return addCorsHeaders(response, origin);
-    }
-
-    if (url.pathname.startsWith('/api/badge/') && url.pathname.endsWith('.svg') && request.method === 'GET') {
-      const response = await handleGetBadge(env, url);
-      return addCorsHeaders(response, origin);
-    }
-
-    if (url.pathname === '/api/regional-latency' && request.method === 'GET') {
-      const response = await handleGetRegionalLatency(env, url);
-      return addCorsHeaders(response, origin);
-    }
-
-    // Serve static assets
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-
-    return new Response('Not Found', { status: 404 });
+      const ingestionTask = runScheduledIngestion(controller, env, env.DB);
+      runInBackground(ctx, ingestionTask);
+      await ingestionTask;
+    },
   },
+);
 
-  async scheduled(
-    controller: ScheduledController,
-    env: Env,
-    ctx: ExecutionContext,
-  ): Promise<void> {
-    if (!env.DB) {
-      console.warn('Scheduled history ingestion skipped: D1 DB binding is not configured.');
+function runInBackground(ctx: ExecutionContext, task: Promise<unknown>): void {
+  if (typeof ctx?.waitUntil === 'function') {
+    ctx.waitUntil(task);
+  }
+}
+
+function isBadgeSvgGetRequest(request: Request, url: URL): boolean {
+  return (
+    request.method === 'GET' &&
+    url.pathname.startsWith('/api/badge/') &&
+    url.pathname.endsWith('.svg')
+  );
+}
+
+function buildCorsPreflightResponse(url: URL, origin: string): Response {
+  const isMcp = url.pathname === '/mcp';
+  return new Response(null, {
+    headers: {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': isMcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': isMcp
+        ? 'Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
+        : 'Content-Type, Authorization',
+      'Access-Control-Max-Age': '86400',
+    },
+  });
+}
+
+function isGetPath(request: Request, url: URL, pathname: string): boolean {
+  return request.method === 'GET' && url.pathname === pathname;
+}
+
+async function routeApiRequest(reqCtx: RequestContext): Promise<Response | null> {
+  const { request, url, env, ctx, origin } = reqCtx;
+  if (url.pathname === '/mcp') {
+    return addCorsHeaders(await handleMcpRequest(request, env.DB), origin, { mcp: true });
+  }
+  if (url.pathname === '/api/outages') {
+    const simulateParam = url.searchParams.get('simulate') || 'none';
+    return addCorsHeaders(await handleGetOutages(env, simulateParam, ctx), origin);
+  }
+  if (isGetPath(request, url, '/api/history')) {
+    return addCorsHeaders(await handleGetHistory(env, url), origin);
+  }
+  if (isBadgeSvgGetRequest(request, url)) {
+    return addCorsHeaders(await handleGetBadge(env, url), origin);
+  }
+  if (isGetPath(request, url, '/api/regional-latency')) {
+    return addCorsHeaders(await handleGetRegionalLatency(env, url), origin);
+  }
+  return null;
+}
+
+async function routeRequest(reqCtx: RequestContext): Promise<Response> {
+  const { request, url, env, origin } = reqCtx;
+  // MCP discovery endpoints (SEP-1649 Server Card & SEP-1960 Manifest)
+  // Handled before global OPTIONS and static asset/SPA fallbacks so CORS,
+  // Allow, nosniff, and Cache-Control headers stay exact.
+  if (url.pathname === MCP_SERVER_CARD_PATH) {
+    return handleMcpServerCardRequest(request);
+  }
+  if (url.pathname === MCP_MANIFEST_PATH) {
+    return handleMcpManifestRequest(request);
+  }
+  if (request.method === 'OPTIONS') {
+    return buildCorsPreflightResponse(url, origin);
+  }
+
+  const apiResponse = await routeApiRequest(reqCtx);
+  if (apiResponse) {
+    return apiResponse;
+  }
+
+  if (env.ASSETS) {
+    return env.ASSETS.fetch(request);
+  }
+  return new Response('Not Found', { status: 404 });
+}
+
+function resolveScheduledTimeMs(controller: ScheduledController): number {
+  const value = controller?.scheduledTime;
+  return typeof value === 'number' && Number.isFinite(value) ? value : Date.now();
+}
+
+async function collectScheduledOutages(
+  env: Env,
+  nowMs: number,
+): Promise<{ combined: OutageDto[]; provider: string }> {
+  const [feedsOutcome, probesOutcome] = await Promise.allSettled([
+    fetchLiveOutagesForIngestion(env),
+    fetchCustomProbes(env.CUSTOM_PROBES_JSON, nowMs),
+  ]);
+  const result = feedsOutcome.status === 'fulfilled' ? feedsOutcome.value : null;
+  const customProbes = probesOutcome.status === 'fulfilled' ? probesOutcome.value : [];
+  if (probesOutcome.status === 'rejected') {
+    console.warn('Scheduled custom probes failed:', probesOutcome.reason);
+  }
+  return {
+    combined: [...(result?.outages ?? []), ...customProbes],
+    provider: result?.provider ?? 'custom',
+  };
+}
+
+async function loadPreviousStatusesSafely(db: D1Database): Promise<Map<string, ServiceStatus> | null> {
+  try {
+    return await loadLatestStatusesMap(db);
+  } catch (err) {
+    console.error('Failed to load prior statuses for alerting:', err);
+    Sentry.captureException(err);
+    return null;
+  }
+}
+
+async function dispatchAlertsSafely(params: {
+  db: D1Database;
+  previousStatuses: Map<string, ServiceStatus>;
+  combined: OutageDto[];
+  provider: string;
+  alertConfig: AlertWebhookConfig;
+  nowMs: number;
+}): Promise<void> {
+  try {
+    await processAlertTransitions(
+      params.db,
+      params.previousStatuses,
+      params.combined,
+      params.provider,
+      params.alertConfig,
+      params.nowMs,
+    );
+  } catch (alertErr) {
+    console.error('Alert webhook processing failed (cron continues):', alertErr);
+    Sentry.captureException(alertErr);
+  }
+}
+
+async function runGlobalpingSafely(db: D1Database, env: Env, nowMs: number): Promise<void> {
+  try {
+    await runScheduledGlobalpingBatch(db, {
+      apiToken: env.GLOBALPING_API_TOKEN,
+      scheduledTimeMs: nowMs,
+    });
+  } catch (gpErr) {
+    console.warn('Scheduled Globalping batch failed (cron continues):', gpErr);
+  }
+}
+
+async function runScheduledIngestion(
+  controller: ScheduledController,
+  env: Env,
+  db: D1Database,
+): Promise<void> {
+  try {
+    const nowMs = resolveScheduledTimeMs(controller);
+    const { combined, provider } = await collectScheduledOutages(env, nowMs);
+    if (combined.length === 0) {
+      console.warn('Scheduled history ingestion skipped: no live outages returned.');
       return;
     }
 
-    const db = env.DB;
-    const ingestionTask = (async () => {
-      try {
-        const nowMs =
-          typeof controller?.scheduledTime === 'number' && Number.isFinite(controller.scheduledTime)
-            ? controller.scheduledTime
-            : Date.now();
-        const [feedsOutcome, probesOutcome] = await Promise.allSettled([
-          fetchLiveOutagesForIngestion(env),
-          fetchCustomProbes(env.CUSTOM_PROBES_JSON, nowMs),
-        ]);
-        const result = feedsOutcome.status === 'fulfilled' ? feedsOutcome.value : null;
-        const customProbes = probesOutcome.status === 'fulfilled' ? probesOutcome.value : [];
-        if (probesOutcome.status === 'rejected') {
-          console.warn('Scheduled custom probes failed:', probesOutcome.reason);
-        }
-        const combined = [...(result?.outages ?? []), ...customProbes];
-        if (combined.length === 0) {
-          console.warn('Scheduled history ingestion skipped: no live outages returned.');
-          return;
-        }
-        const provider = result?.provider ?? 'custom';
-        const alertConfig = resolveAlertConfig(env);
-        const alertsEnabled = hasConfiguredWebhook(alertConfig);
-        const previousStatuses = alertsEnabled
-          ? await loadLatestStatusesMap(db).catch((err) => {
-              console.error('Failed to load prior statuses for alerting:', err);
-              Sentry.captureException(err);
-              return null;
-            })
-          : null;
+    const alertConfig = resolveAlertConfig(env);
+    const alertsEnabled = hasConfiguredWebhook(alertConfig);
+    const previousStatuses = alertsEnabled ? await loadPreviousStatusesSafely(db) : null;
 
-        await recordOutageSnapshots(db, combined, provider, nowMs);
-        if (alertsEnabled && previousStatuses) {
-          try {
-            await processAlertTransitions(
-              db,
-              previousStatuses,
-              combined,
-              provider,
-              alertConfig,
-              nowMs,
-            );
-          } catch (alertErr) {
-            console.error('Alert webhook processing failed (cron continues):', alertErr);
-            Sentry.captureException(alertErr);
-          }
-        }
-        try {
-          await runScheduledGlobalpingBatch(db, {
-            apiToken: env.GLOBALPING_API_TOKEN,
-            scheduledTimeMs: nowMs,
-          });
-        } catch (gpErr) {
-          console.warn('Scheduled Globalping batch failed (cron continues):', gpErr);
-        }
-      } catch (err) {
-        console.error('Scheduled history ingestion failed:', err);
-        Sentry.captureException(err);
-      }
-    })();
-
-    if (typeof ctx?.waitUntil === 'function') {
-      ctx.waitUntil(ingestionTask);
+    await recordOutageSnapshots(db, combined, provider, nowMs);
+    if (alertsEnabled && previousStatuses) {
+      await dispatchAlertsSafely({
+        db,
+        previousStatuses,
+        combined,
+        provider,
+        alertConfig,
+        nowMs,
+      });
     }
-    await ingestionTask;
-  },
-  },
-);
+    await runGlobalpingSafely(db, env, nowMs);
+  } catch (err) {
+    console.error('Scheduled history ingestion failed:', err);
+    Sentry.captureException(err);
+  }
+}
 
 function addCorsHeaders(response: Response, origin: string, options?: { mcp?: boolean }): Response {
   const headers = new Headers(response.headers);
@@ -283,7 +378,7 @@ function addCorsHeaders(response: Response, origin: string, options?: { mcp?: bo
     'Access-Control-Expose-Headers',
     'X-sYntinel-Mode, X-sYntinel-Provider, X-sYntinel-History-Mode',
   );
-  
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -298,6 +393,45 @@ function getDefaultCache(): Cache | null {
   return null;
 }
 
+async function matchCacheEntry(
+  cache: Cache | null,
+  cacheKey: Request,
+  label: string,
+): Promise<Response | undefined> {
+  if (!cache) {
+    return undefined;
+  }
+  try {
+    return await cache.match(cacheKey);
+  } catch (err) {
+    console.warn(`${label} cache.match failed:`, err);
+    return undefined;
+  }
+}
+
+interface CacheWriteParams {
+  cache: Cache | null;
+  cacheKey: Request;
+  response: Response;
+  ctx: ExecutionContext;
+  label: string;
+}
+
+function storeCacheEntry(params: CacheWriteParams): void {
+  const { cache, cacheKey, response, ctx, label } = params;
+  if (!cache) {
+    return;
+  }
+  try {
+    const putPromise = cache.put(cacheKey, response).catch((err) => {
+      console.warn(`${label} cache.put failed:`, err);
+    });
+    runInBackground(ctx, putPromise);
+  } catch (err) {
+    console.warn(`${label} cache.put failed:`, err);
+  }
+}
+
 function shouldCheckWarmSeed(env: Env, now = Date.now()): boolean {
   if (!env.DB) {
     return false;
@@ -305,10 +439,45 @@ function shouldCheckWarmSeed(env: Env, now = Date.now()): boolean {
   return !(lastWarmSeedCheckAt > 0 && now - lastWarmSeedCheckAt < WARM_SEED_CHECK_INTERVAL_MS);
 }
 
+function isSnapshotFresh(latest: number | null, now: number): boolean {
+  return latest !== null && now - latest < WARM_SEED_MIN_AGE_MS;
+}
+
+function isSeedablePayload(payload: OutageBatch | null): payload is OutageBatch {
+  return Boolean(payload && payload.provider !== 'simulated' && payload.outages.length > 0);
+}
+
+async function runWarmSeedTask(
+  db: D1Database,
+  now: number,
+  loadOutages: () => Promise<OutageBatch | null>,
+  onCleanup?: () => void | Promise<void>,
+): Promise<void> {
+  try {
+    const latest = await getLatestSnapshotTimestamp(db);
+    if (isSnapshotFresh(latest, now)) {
+      return;
+    }
+    const payload = await loadOutages();
+    if (!isSeedablePayload(payload)) {
+      return;
+    }
+    await recordOutageSnapshots(db, payload.outages, payload.provider, now);
+  } catch (err) {
+    console.error('Cold-start D1 warm-seed failed:', err);
+  } finally {
+    try {
+      await onCleanup?.();
+    } catch {
+      // Ignore cleanup errors so ctx.waitUntil never rejects.
+    }
+  }
+}
+
 function scheduleWarmSeed(
   env: Env,
   ctx: ExecutionContext,
-  loadOutages: () => Promise<{ outages: OutageDto[]; provider: string } | null>,
+  loadOutages: () => Promise<OutageBatch | null>,
   onCleanup?: () => void | Promise<void>,
 ): void {
   const now = Date.now();
@@ -317,33 +486,7 @@ function scheduleWarmSeed(
     return;
   }
   lastWarmSeedCheckAt = now;
-  const db = env.DB;
-
-  const task = (async () => {
-    try {
-      const latest = await getLatestSnapshotTimestamp(db);
-      if (latest !== null && now - latest < WARM_SEED_MIN_AGE_MS) {
-        return;
-      }
-      const payload = await loadOutages();
-      if (!payload || payload.provider === 'simulated' || payload.outages.length === 0) {
-        return;
-      }
-      await recordOutageSnapshots(db, payload.outages, payload.provider, now);
-    } catch (err) {
-      console.error('Cold-start D1 warm-seed failed:', err);
-    } finally {
-      try {
-        await onCleanup?.();
-      } catch {
-        // Ignore cleanup errors so ctx.waitUntil never rejects.
-      }
-    }
-  })();
-
-  if (typeof ctx?.waitUntil === 'function') {
-    ctx.waitUntil(task);
-  }
+  runInBackground(ctx, runWarmSeedTask(env.DB, now, loadOutages, onCleanup));
 }
 
 async function fetchCachedPublicFeeds(
@@ -351,16 +494,9 @@ async function fetchCachedPublicFeeds(
 ): Promise<{ response: Response; outages: OutageDto[] | null }> {
   const cache = getDefaultCache();
   const cacheKey = new Request(PUBLIC_FEEDS_CACHE_URL, { method: 'GET' });
-
-  if (cache) {
-    try {
-      const cached = await cache.match(cacheKey);
-      if (cached) {
-        return { response: cached, outages: null };
-      }
-    } catch (err) {
-      console.warn('Public feeds cache.match failed:', err);
-    }
+  const cached = await matchCacheEntry(cache, cacheKey, 'Public feeds');
+  if (cached) {
+    return { response: cached, outages: null };
   }
 
   const outages = await fetchPublicFeeds();
@@ -373,19 +509,7 @@ async function fetchCachedPublicFeeds(
     },
   });
 
-  if (cache) {
-    try {
-      const putPromise = cache.put(cacheKey, response.clone()).catch((err) => {
-        console.warn('Public feeds cache.put failed:', err);
-      });
-      if (typeof ctx?.waitUntil === 'function') {
-        ctx.waitUntil(putPromise);
-      }
-    } catch (err) {
-      console.warn('Public feeds cache.put failed:', err);
-    }
-  }
-
+  storeCacheEntry({ cache, cacheKey, response: response.clone(), ctx, label: 'Public feeds' });
   return { response, outages };
 }
 
@@ -415,34 +539,74 @@ function buildHistoryJsonResponse(payload: ServiceHistoryResponseDto): Response 
   });
 }
 
-async function fetchLiveOutagesForIngestion(
-  env: Env,
-): Promise<{ outages: OutageDto[]; provider: string } | null> {
+async function tryFetchProviderBatch(
+  provider: string,
+  fetcher: () => Promise<OutageDto[]>,
+  failureMessage: string,
+): Promise<OutageBatch | null> {
+  try {
+    return { outages: await fetcher(), provider };
+  } catch (err) {
+    console.error(failureMessage, err);
+    return null;
+  }
+}
+
+async function fetchLiveOutagesForIngestion(env: Env): Promise<OutageBatch | null> {
   const credentials = resolveMonitoringCredentials(env);
+  const attempts: Array<() => Promise<OutageBatch | null>> = [];
+
   if (credentials.pingdom) {
-    try {
-      const outages = await fetchPingdomOutages(credentials.pingdom);
-      return { outages, provider: 'pingdom' };
-    } catch (err) {
-      console.error('Failed to fetch Pingdom outages for history ingestion, falling back:', err);
-    }
+    const apiKey = credentials.pingdom;
+    attempts.push(() =>
+      tryFetchProviderBatch(
+        'pingdom',
+        () => fetchPingdomOutages(apiKey),
+        'Failed to fetch Pingdom outages for history ingestion, falling back:',
+      ),
+    );
   }
   if (credentials.statusGator) {
-    try {
-      const outages = await fetchStatusGatorOutages(credentials.statusGator);
-      return { outages, provider: 'statusgator' };
-    } catch (err) {
-      console.error(
+    const apiKey = credentials.statusGator;
+    attempts.push(() =>
+      tryFetchProviderBatch(
+        'statusgator',
+        () => fetchStatusGatorOutages(apiKey),
         'Failed to fetch StatusGator outages for history ingestion, falling back to public feeds:',
-        err,
-      );
+      ),
+    );
+  }
+  attempts.push(() =>
+    tryFetchProviderBatch(
+      'public-feeds',
+      fetchPublicFeeds,
+      'Failed to fetch public feeds for history ingestion:',
+    ),
+  );
+
+  for (const attempt of attempts) {
+    const batch = await attempt();
+    if (batch) {
+      return batch;
     }
   }
+  return null;
+}
+
+function buildUnknownBadgeResponse(customLabel: string | null, fallbackLabel: string, style: ReturnType<typeof normalizeBadgeStyle>): Response {
+  const svg = renderStatusBadgeSvg({
+    label: sanitizeBadgeLabel(customLabel, fallbackLabel),
+    status: 'unknown',
+    message: 'unknown',
+    style,
+  });
+  return buildBadgeResponse(svg);
+}
+
+function decodeBadgeServiceId(rawSlug: string): string | null {
   try {
-    const outages = await fetchPublicFeeds();
-    return { outages, provider: 'public-feeds' };
-  } catch (err) {
-    console.error('Failed to fetch public feeds for history ingestion:', err);
+    return decodeURIComponent(rawSlug).trim() || null;
+  } catch {
     return null;
   }
 }
@@ -451,28 +615,9 @@ async function handleGetBadge(env: Env, url: URL): Promise<Response> {
   const rawSlug = url.pathname.slice('/api/badge/'.length, -'.svg'.length);
   const style = normalizeBadgeStyle(url.searchParams.get('style'));
   const customLabel = url.searchParams.get('label');
-
-  let serviceId: string;
-  try {
-    serviceId = decodeURIComponent(rawSlug).trim();
-  } catch {
-    const svg = renderStatusBadgeSvg({
-      label: sanitizeBadgeLabel(customLabel, 'syntinel'),
-      status: 'unknown',
-      message: 'unknown',
-      style,
-    });
-    return buildBadgeResponse(svg);
-  }
-
+  const serviceId = decodeBadgeServiceId(rawSlug);
   if (!serviceId) {
-    const svg = renderStatusBadgeSvg({
-      label: sanitizeBadgeLabel(customLabel, 'syntinel'),
-      status: 'unknown',
-      message: 'unknown',
-      style,
-    });
-    return buildBadgeResponse(svg);
+    return buildUnknownBadgeResponse(customLabel, 'syntinel', style);
   }
 
   try {
@@ -487,65 +632,80 @@ async function handleGetBadge(env: Env, url: URL): Promise<Response> {
   } catch (err) {
     console.error('Failed to query badge status from D1:', err);
     const fallbackLabel = serviceId.toLowerCase() === 'global' ? 'syntinel' : serviceId;
-    const svg = renderStatusBadgeSvg({
-      label: sanitizeBadgeLabel(customLabel, fallbackLabel),
-      status: 'unknown',
-      message: 'unknown',
-      style,
-    });
-    return buildBadgeResponse(svg);
+    return buildUnknownBadgeResponse(customLabel, fallbackLabel, style);
   }
+}
+
+function buildRegionalLatencyResponse(mode: string, metrics: unknown[]): Response {
+  return new Response(JSON.stringify({ mode, metrics }), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+  });
 }
 
 async function handleGetRegionalLatency(env: Env, url: URL): Promise<Response> {
   const serviceId = url.searchParams.get('service')?.trim() || null;
   if (!env.DB) {
-    return new Response(JSON.stringify({ mode: 'unavailable', metrics: [] }), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
-    });
+    return buildRegionalLatencyResponse('unavailable', []);
   }
   try {
     const metrics = await queryRegionalProbeMetrics(env.DB, serviceId);
-    return new Response(JSON.stringify({ mode: metrics.length > 0 ? 'live' : 'empty', metrics }), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
-    });
+    return buildRegionalLatencyResponse(metrics.length > 0 ? 'live' : 'empty', metrics);
   } catch (err) {
     console.warn('Failed to query regional probe metrics:', err);
-    return new Response(JSON.stringify({ mode: 'unavailable', metrics: [] }), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
-    });
+    return buildRegionalLatencyResponse('unavailable', []);
+  }
+}
+
+function parseHistoryHours(url: URL): number {
+  const rawHours = url.searchParams.get('hours');
+  const parsed = rawHours !== null && rawHours.trim() !== '' ? Number(rawHours) : undefined;
+  return clampHistoryHours(parsed);
+}
+
+async function attachRegionalLatency(
+  db: D1Database,
+  history: ServiceHistoryResponseDto,
+  serviceId: string | null,
+): Promise<void> {
+  try {
+    const regionalLatency = await queryRegionalProbeMetrics(db, serviceId);
+    if (regionalLatency.length > 0) {
+      history.regionalLatency = regionalLatency;
+    }
+  } catch (err) {
+    console.warn('Regional latency lookup unavailable, falling back to feed TTFB:', err);
   }
 }
 
 async function handleGetHistory(env: Env, url: URL): Promise<Response> {
   const simulateParam = url.searchParams.get('simulate') || 'none';
   const serviceId = url.searchParams.get('service')?.trim() || null;
-  const rawHours = url.searchParams.get('hours');
-  const parsedHours = rawHours !== null && rawHours.trim() !== '' ? Number(rawHours) : undefined;
-  const hours = clampHistoryHours(parsedHours);
+  const hours = parseHistoryHours(url);
 
   if (simulateParam !== 'none' || !env.DB) {
-    return buildHistoryJsonResponse(
-      createSimulatedHistoryResponse({ serviceId, hours }),
-    );
+    return buildHistoryJsonResponse(createSimulatedHistoryResponse({ serviceId, hours }));
   }
 
   try {
     const history = await queryServiceHistory(env.DB, { serviceId, hours });
-    try {
-      const regionalLatency = await queryRegionalProbeMetrics(env.DB, serviceId);
-      if (regionalLatency.length > 0) {
-        history.regionalLatency = regionalLatency;
-      }
-    } catch (err) {
-      console.warn('Regional latency lookup unavailable, falling back to feed TTFB:', err);
-    }
+    await attachRegionalLatency(env.DB, history, serviceId);
     return buildHistoryJsonResponse(history);
   } catch (err) {
     console.error('Failed to query service history from D1, falling back to simulated mode:', err);
-    return buildHistoryJsonResponse(
-      createSimulatedHistoryResponse({ serviceId, hours }),
-    );
+    return buildHistoryJsonResponse(createSimulatedHistoryResponse({ serviceId, hours }));
+  }
+}
+
+async function readCachedProbes(cached: Response | undefined): Promise<OutageDto[] | null> {
+  if (!cached) {
+    return null;
+  }
+  try {
+    const parsed = (await cached.json()) as OutageDto[];
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (err) {
+    console.warn('Custom probes cache.match failed:', err);
+    return null;
   }
 }
 
@@ -557,42 +717,22 @@ async function fetchCachedCustomProbes(
     return [];
   }
   const cache = getDefaultCache();
-  const cacheKey = new Request('https://syntinel.internal/api/outages/custom-probes', {
-    method: 'GET',
-  });
-
-  if (cache) {
-    try {
-      const cached = await cache.match(cacheKey);
-      if (cached) {
-        const parsed = (await cached.json()) as OutageDto[];
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('Custom probes cache.match failed:', err);
-    }
+  const cacheKey = new Request(CUSTOM_PROBES_CACHE_URL, { method: 'GET' });
+  const cached = await matchCacheEntry(cache, cacheKey, 'Custom probes');
+  const cachedProbes = await readCachedProbes(cached);
+  if (cachedProbes) {
+    return cachedProbes;
   }
 
   const probes = await fetchCustomProbes(env.CUSTOM_PROBES_JSON);
-  if (cache && probes.length > 0) {
+  if (probes.length > 0) {
     const res = new Response(JSON.stringify(probes), {
       headers: {
         'Content-Type': 'application/json',
         'Cache-Control': `public, max-age=${PUBLIC_FEEDS_CACHE_TTL_SECONDS}`,
       },
     });
-    try {
-      const putPromise = cache.put(cacheKey, res).catch((err) => {
-        console.warn('Custom probes cache.put failed:', err);
-      });
-      if (typeof ctx?.waitUntil === 'function') {
-        ctx.waitUntil(putPromise);
-      }
-    } catch (err) {
-      console.warn('Custom probes cache.put failed:', err);
-    }
+    storeCacheEntry({ cache, cacheKey, response: res, ctx, label: 'Custom probes' });
   }
   return probes;
 }
@@ -612,6 +752,109 @@ function mergeCustomProbesIntoResponse(response: Response, customProbes: OutageD
   })();
 }
 
+async function tryPaidMonitoringProvider(params: {
+  provider: 'pingdom' | 'statusgator';
+  fetcher: () => Promise<OutageDto[]>;
+  customProbesPromise: Promise<OutageDto[]>;
+  env: Env;
+  ctx: ExecutionContext;
+  failureMessage: string;
+}): Promise<Response | null> {
+  try {
+    const [outages, customProbes] = await Promise.all([
+      params.fetcher(),
+      params.customProbesPromise,
+    ]);
+    const combined = [...outages, ...customProbes];
+    if (combined.length > 0) {
+      scheduleWarmSeed(params.env, params.ctx, async () => ({
+        outages: combined,
+        provider: params.provider,
+      }));
+    }
+    return buildJsonResponse(combined, 'live', params.provider);
+  } catch (err) {
+    console.error(params.failureMessage, err);
+    return null;
+  }
+}
+
+async function tryConfiguredMonitoringProviders(
+  env: Env,
+  ctx: ExecutionContext,
+  customProbesPromise: Promise<OutageDto[]>,
+): Promise<Response | null> {
+  const credentials = resolveMonitoringCredentials(env);
+  if (credentials.pingdom) {
+    const pingdomRes = await tryPaidMonitoringProvider({
+      provider: 'pingdom',
+      fetcher: () => fetchPingdomOutages(credentials.pingdom!),
+      customProbesPromise,
+      env,
+      ctx,
+      failureMessage: 'Failed to fetch Pingdom outages, falling back:',
+    });
+    if (pingdomRes) {
+      return pingdomRes;
+    }
+  }
+  if (credentials.statusGator) {
+    return tryPaidMonitoringProvider({
+      provider: 'statusgator',
+      fetcher: () => fetchStatusGatorOutages(credentials.statusGator!),
+      customProbesPromise,
+      env,
+      ctx,
+      failureMessage: 'Failed to fetch StatusGator outages, falling back to public feeds:',
+    });
+  }
+  return null;
+}
+
+interface PublicFeedsWarmSeedParams {
+  env: Env;
+  ctx: ExecutionContext;
+  response: Response;
+  outages: OutageDto[] | null;
+  customProbes: OutageDto[];
+}
+
+function scheduleWarmSeedFromCachedResponse(params: PublicFeedsWarmSeedParams, provider: string): void {
+  if (!shouldCheckWarmSeed(params.env)) {
+    return;
+  }
+  let consumed = false;
+  const cloned = params.response.clone();
+  scheduleWarmSeed(
+    params.env,
+    params.ctx,
+    async () => {
+      consumed = true;
+      const parsed = (await cloned.json()) as OutageDto[];
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        return null;
+      }
+      return { outages: [...parsed, ...params.customProbes], provider };
+    },
+    () => (!consumed ? cloned.body?.cancel() : undefined),
+  );
+}
+
+function schedulePublicFeedsWarmSeed(params: PublicFeedsWarmSeedParams): void {
+  const provider = params.response.headers.get('X-sYntinel-Provider') || 'public-feeds';
+  if (provider === 'simulated') {
+    return;
+  }
+  if (!params.outages) {
+    scheduleWarmSeedFromCachedResponse(params, provider);
+    return;
+  }
+  const combined = [...params.outages, ...params.customProbes];
+  if (combined.length > 0) {
+    scheduleWarmSeed(params.env, params.ctx, async () => ({ outages: combined, provider }));
+  }
+}
+
 async function handleGetOutages(
   env: Env,
   simulateParam: string,
@@ -628,36 +871,9 @@ async function handleGetOutages(
   });
 
   // 2. Paid monitoring providers if credentials are configured
-  const credentials = resolveMonitoringCredentials(env);
-  if (credentials.pingdom) {
-    try {
-      const [outages, customProbes] = await Promise.all([
-        fetchPingdomOutages(credentials.pingdom),
-        customProbesPromise,
-      ]);
-      const combined = [...outages, ...customProbes];
-      if (combined.length > 0) {
-        scheduleWarmSeed(env, ctx, async () => ({ outages: combined, provider: 'pingdom' }));
-      }
-      return buildJsonResponse(combined, 'live', 'pingdom');
-    } catch (err) {
-      console.error('Failed to fetch Pingdom outages, falling back:', err);
-    }
-  }
-  if (credentials.statusGator) {
-    try {
-      const [outages, customProbes] = await Promise.all([
-        fetchStatusGatorOutages(credentials.statusGator),
-        customProbesPromise,
-      ]);
-      const combined = [...outages, ...customProbes];
-      if (combined.length > 0) {
-        scheduleWarmSeed(env, ctx, async () => ({ outages: combined, provider: 'statusgator' }));
-      }
-      return buildJsonResponse(combined, 'live', 'statusgator');
-    } catch (err) {
-      console.error('Failed to fetch StatusGator outages, falling back to public feeds:', err);
-    }
+  const paidResponse = await tryConfiguredMonitoringProviders(env, ctx, customProbesPromise);
+  if (paidResponse) {
+    return paidResponse;
   }
 
   // 3. Free live public feeds (Statuspage v2 + GCP Status + IODA), edge-cached for 60s
@@ -666,31 +882,7 @@ async function handleGetOutages(
       fetchCachedPublicFeeds(ctx),
       customProbesPromise,
     ]);
-    const provider = response.headers.get('X-sYntinel-Provider') || 'public-feeds';
-    if (provider !== 'simulated') {
-      if (outages) {
-        const combined = [...outages, ...customProbes];
-        if (combined.length > 0) {
-          scheduleWarmSeed(env, ctx, async () => ({ outages: combined, provider }));
-        }
-      } else if (shouldCheckWarmSeed(env)) {
-        let consumed = false;
-        const cloned = response.clone();
-        scheduleWarmSeed(
-          env,
-          ctx,
-          async () => {
-            consumed = true;
-            const parsed = (await cloned.json()) as OutageDto[];
-            if (!Array.isArray(parsed) || parsed.length === 0) {
-              return null;
-            }
-            return { outages: [...parsed, ...customProbes], provider };
-          },
-          () => (!consumed ? cloned.body?.cancel() : undefined),
-        );
-      }
-    }
+    schedulePublicFeedsWarmSeed({ env, ctx, response, outages, customProbes });
     return await mergeCustomProbesIntoResponse(response, customProbes);
   } catch (err) {
     console.error('Failed to fetch public feeds, falling back to simulation:', err);
@@ -698,252 +890,298 @@ async function handleGetOutages(
   }
 }
 
-async function fetchPingdomOutages(apiKey: string): Promise<OutageDto[]> {
-  const url = 'https://api.pingdom.com/api/3.1/checks';
-  const res = await fetch(url, {
-    headers: {
-      'Authorization': `Bearer ${apiKey}`
-    }
-  });
+function resolveGeolocation(name: string, options: GeolocationOptions) {
+  const matched = geolocateFromText(name);
+  if (!matched) {
+    return applyJitter(options.fallbackLat, options.fallbackLng, options.fallbackRadiusKm);
+  }
+  return applyJitter(matched.latitude, matched.longitude, options.matchRadiusKm);
+}
 
+function normalizePingdomStatus(rawStatus: string): 'down' | 'degraded' | 'up' {
+  if (rawStatus === 'down') return 'down';
+  if (rawStatus === 'unconfirmed') return 'degraded';
+  return 'up';
+}
+
+function formatPingdomDescription(check: any, status: 'down' | 'degraded' | 'up'): string {
+  if (status === 'up') {
+    return OPERATIONAL_DESCRIPTION;
+  }
+  return `Pingdom check reported ${check.status.toUpperCase()}. Target: ${check.hostname || 'N/A'}.`;
+}
+
+function defaultPingdomLatency(status: 'down' | 'degraded' | 'up'): number {
+  if (status === 'down') return 5000;
+  return status === 'degraded' ? 800 : 75;
+}
+
+function mapPingdomCheck(check: any): OutageDto | null {
+  if (check.status === 'paused') {
+    return null;
+  }
+  const name = check.name || 'Unknown Site';
+  const loc = resolveGeolocation(name, {
+    fallbackLat: 37.0902,
+    fallbackLng: -95.7129,
+    fallbackRadiusKm: 1000,
+    matchRadiusKm: 20,
+  });
+  const logo = getLogoForName(name);
+  const status = normalizePingdomStatus(check.status);
+
+  return {
+    id: `pingdom-${check.id}`,
+    title: name,
+    description: formatPingdomDescription(check, status),
+    link: 'https://my.pingdom.com/',
+    thumbnail: getThumbnailUrl(logo, statusToColor(status)),
+    latencyMs: check.lastresponsetime || defaultPingdomLatency(status),
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+    uncertaintyKm: loc.uncertaintyKm,
+    platform: 'pingdom',
+    status,
+    service: logo,
+    timestamp: check.laststatuschangetime ? check.laststatuschangetime * 1000 : Date.now(),
+  };
+}
+
+async function fetchPingdomOutages(apiKey: string): Promise<OutageDto[]> {
+  const res = await fetch('https://api.pingdom.com/api/3.1/checks', {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
   if (!res.ok) {
     throw new Error(`Pingdom returned HTTP ${res.status}`);
   }
 
   const data = (await res.json()) as any;
-  const checks = data.checks || [];
-  const outages: OutageDto[] = [];
+  const checks: any[] = data.checks || [];
+  return checks.map(mapPingdomCheck).filter((item): item is OutageDto => item !== null);
+}
 
-  for (const check of checks) {
-    // Pingdom statuses: up, down, unconfirmed, paused, unknown
-    if (check.status === 'paused') {
+async function fetchStatusGatorBoardMonitors(
+  headers: Record<string, string>,
+  boardId: string,
+): Promise<any[]> {
+  try {
+    const res = await fetch(
+      `${STATUSGATOR_BASE_URL}/boards/${encodeURIComponent(boardId)}/monitors`,
+      { headers },
+    );
+    if (!res.ok) {
+      console.warn(`StatusGator monitors API for board ${boardId} returned HTTP ${res.status}`);
+      return [];
+    }
+    const json = (await res.json()) as any;
+    return Array.isArray(json?.data) ? json.data : [];
+  } catch (err) {
+    console.warn(`Failed to fetch StatusGator monitors for board ${boardId}:`, err);
+    return [];
+  }
+}
+
+function deduplicateMonitorsById(rawMonitors: any[]): any[] {
+  const seenIds = new Set<string>();
+  const monitors: any[] = [];
+  for (const item of rawMonitors) {
+    const id = item?.id;
+    if (!id || seenIds.has(id)) {
       continue;
     }
-
-    const name = check.name || 'Unknown Site';
-    let loc = geolocateFromText(name);
-    
-    // Default to Middle of Atlantic / Equator if geolocation fails, apply jitter
-    if (!loc) {
-      loc = applyJitter(37.0902, -95.7129, 1000); // US central fallback
-    } else {
-      loc = applyJitter(loc.latitude, loc.longitude, 20);
-    }
-
-    const logo = getLogoForName(name);
-    const isDown = check.status === 'down';
-    const isDegraded = check.status === 'unconfirmed';
-    const status: 'down' | 'degraded' | 'up' = isDown ? 'down' : isDegraded ? 'degraded' : 'up';
-    const color = statusToColor(status);
-
-    outages.push({
-      id: `pingdom-${check.id}`,
-      title: name,
-      description: status === 'up'
-        ? 'System operational. All health checks passing.'
-        : `Pingdom check reported ${check.status.toUpperCase()}. Target: ${check.hostname || 'N/A'}.`,
-      link: `https://my.pingdom.com/`,
-      thumbnail: getThumbnailUrl(logo, color),
-      latencyMs: check.lastresponsetime || (isDown ? 5000 : isDegraded ? 800 : 75),
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      uncertaintyKm: loc.uncertaintyKm,
-      platform: 'pingdom',
-      status: status,
-      service: logo,
-      timestamp: check.laststatuschangetime ? check.laststatuschangetime * 1000 : Date.now()
-    });
+    seenIds.add(id);
+    monitors.push(item);
   }
+  return monitors;
+}
 
-  return outages;
+function normalizeStatusGatorStatus(rawStatus: string): 'down' | 'degraded' | 'up' {
+  if (rawStatus === 'down') return 'down';
+  if (rawStatus === 'warn' || rawStatus === 'maintenance') return 'degraded';
+  return 'up';
+}
+
+function resolveStatusGatorDescription(monitor: any, status: string, rawStatus: string): string {
+  return (
+    firstNonEmpty(
+      monitor.last_details,
+      monitor.last_message,
+      monitor.description,
+      monitor.attributes?.description,
+    ) ??
+    (status === 'up'
+      ? OPERATIONAL_DESCRIPTION
+      : `StatusGator monitor reported service as ${rawStatus.toUpperCase()}.`)
+  );
+}
+
+function resolveStatusGatorTimestamp(monitor: any): number {
+  const rawTimestamp =
+    firstNonEmpty(monitor.updated_at, monitor.checked_at, monitor.attributes?.updated_at) ??
+    new Date().toISOString();
+  return Date.parse(rawTimestamp) || Date.now();
+}
+
+function mapStatusGatorMonitor(monitor: any): OutageDto {
+  const serviceName =
+    firstNonEmpty(monitor.display_name, monitor.name, monitor.attributes?.name) ?? 'Service';
+  const rawStatus = (
+    firstNonEmpty(monitor.filtered_status, monitor.unfiltered_status, monitor.attributes?.status) ??
+    'up'
+  ).toLowerCase();
+  const status = normalizeStatusGatorStatus(rawStatus);
+  const logo = getLogoForName(serviceName);
+  const loc = resolveGeolocation(serviceName, {
+    fallbackLat: 37.7749,
+    fallbackLng: -122.4194,
+    fallbackRadiusKm: 1200,
+    matchRadiusKm: 50,
+  });
+  const latency = status === 'down' ? 4500 : status === 'degraded' ? 1200 : 75;
+
+  return {
+    id: `statusgator-${monitor.id}`,
+    title: serviceName,
+    description: resolveStatusGatorDescription(monitor, status, rawStatus),
+    link: firstNonEmpty(monitor.home_url, monitor.url, monitor.attributes?.home_url) ?? 'https://statusgator.com',
+    thumbnail: monitor.icon_url || getThumbnailUrl(logo, statusToColor(status)),
+    latencyMs: latency,
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+    uncertaintyKm: loc.uncertaintyKm ?? 200,
+    platform: 'statusgator',
+    status,
+    service: logo,
+    timestamp: resolveStatusGatorTimestamp(monitor),
+  };
 }
 
 async function fetchStatusGatorOutages(apiKey: string): Promise<OutageDto[]> {
-  const baseUrl = 'https://statusgator.com/api/v3';
   const headers = {
-    'Authorization': `Bearer ${apiKey}`,
-    'Accept': 'application/json'
+    Authorization: `Bearer ${apiKey}`,
+    Accept: 'application/json',
   };
-
-  // 1. Fetch organization boards (StatusGator v3 scopes monitors to boards)
-  const boardsRes = await fetch(`${baseUrl}/boards`, { headers });
+  const boardsRes = await fetch(`${STATUSGATOR_BASE_URL}/boards`, { headers });
   if (!boardsRes.ok) {
     throw new Error(`StatusGator boards API returned HTTP ${boardsRes.status}`);
   }
 
   const boardsData = (await boardsRes.json()) as any;
   const boards: any[] = Array.isArray(boardsData?.data) ? boardsData.data : [];
+  const monitorArrays = await Promise.all(
+    boards.map((board: any) => fetchStatusGatorBoardMonitors(headers, board.id)),
+  );
+  return deduplicateMonitorsById(monitorArrays.flat()).map(mapStatusGatorMonitor);
+}
 
-  // 2. Fetch monitors across all boards in parallel
-  const monitorRequests = boards.map(async (board: any) => {
-    try {
-      const res = await fetch(`${baseUrl}/boards/${encodeURIComponent(board.id)}/monitors`, { headers });
-      if (!res.ok) {
-        console.warn(`StatusGator monitors API for board ${board.id} returned HTTP ${res.status}`);
-        return [];
+interface SimulatedState {
+  status: 'up' | 'degraded' | 'down';
+  latency: number;
+  desc: string;
+}
+
+function simulateSolarFlare(seed: number, index: number): SimulatedState {
+  return {
+    status: 'down',
+    latency: 5500 + Math.floor((seed * (index + 1)) % 3000),
+    desc: 'Solar storm magnetic interference. Global uplink carrier signal lost.',
+  };
+}
+
+function simulateGlobalDns(item: MockService, seed: number, index: number): SimulatedState {
+  if (item.service === 'cloudflare' || item.service === 'aws') {
+    return {
+      status: 'down',
+      latency: 4800 + Math.floor((seed * (index + 2)) % 1500),
+      desc: 'Recursive DNS queries timing out. Root nameservers unreachable.',
+    };
+  }
+  return {
+    status: 'degraded',
+    latency: 1200 + Math.floor((seed * (index + 1)) % 800),
+    desc: 'Connection degraded. Domain names resolving slowly via fallback gateways.',
+  };
+}
+
+function simulateAwsCollapse(item: MockService, seed: number, index: number): SimulatedState | null {
+  if (!AWS_COLLAPSE_SERVICES.has(item.service)) {
+    return null;
+  }
+  const isAws = item.service === 'aws';
+  return {
+    status: isAws ? 'down' : 'degraded',
+    latency: (isAws ? 4200 : 2200) + Math.floor((seed * (index + 4)) % 1000),
+    desc: isAws
+      ? 'EBS Storage Volume degraded performance. EC2 API unavailable.'
+      : 'Degraded network connectivity. Downstream hosting provider AWS experiencing issues.',
+  };
+}
+
+function simulateDefaultState(seed: number, index: number): SimulatedState {
+  if ((seed + index * 7) % 11 === 0) {
+    return {
+      status: 'down',
+      latency: 3000 + Math.floor((seed * 19) % 2500),
+      desc: 'Connection timeout: Server failed to respond within 3000ms. Tested from geo-probe.',
+    };
+  }
+  if ((seed + index * 3) % 7 === 0) {
+    return {
+      status: 'degraded',
+      latency: 600 + Math.floor((seed * 13) % 900),
+      desc: 'Response times elevated: Server response is significantly slower than 200ms baseline.',
+    };
+  }
+  return {
+    status: 'up',
+    latency: 40 + Math.floor((seed * (index + 3)) % 80),
+    desc: OPERATIONAL_DESCRIPTION,
+  };
+}
+
+function resolveSimulatedState(
+  disaster: string,
+  item: MockService,
+  seed: number,
+  index: number,
+): SimulatedState {
+  if (disaster === 'solar-flare') return simulateSolarFlare(seed, index);
+  if (disaster === 'global-dns') return simulateGlobalDns(item, seed, index);
+  if (disaster === 'aws-collapse') {
+    return (
+      simulateAwsCollapse(item, seed, index) ?? {
+        status: 'up',
+        latency: 40 + Math.floor((seed * (index + 3)) % 80),
+        desc: OPERATIONAL_DESCRIPTION,
       }
-      const json = (await res.json()) as any;
-      return Array.isArray(json?.data) ? json.data : [];
-    } catch (err) {
-      console.warn(`Failed to fetch StatusGator monitors for board ${board.id}:`, err);
-      return [];
-    }
-  });
-
-  const monitorArrays = await Promise.all(monitorRequests);
-  const rawMonitors = monitorArrays.flat();
-
-  // Deduplicate monitors across boards
-  const seenIds = new Set<string>();
-  const monitors: any[] = [];
-  for (const item of rawMonitors) {
-    if (item && item.id && !seenIds.has(item.id)) {
-      seenIds.add(item.id);
-      monitors.push(item);
-    }
+    );
   }
-
-  const outages: OutageDto[] = [];
-
-  for (const monitor of monitors) {
-    const serviceName = monitor.display_name || monitor.name || monitor.attributes?.name || 'Service';
-    const rawStatus = (
-      monitor.filtered_status ||
-      monitor.unfiltered_status ||
-      monitor.attributes?.status ||
-      'up'
-    ).toLowerCase();
-
-    // StatusGator statuses: 'up', 'down', 'warn', 'maintenance'
-    const isDown = rawStatus === 'down';
-    const isDegraded = rawStatus === 'warn' || rawStatus === 'maintenance';
-    const status: 'down' | 'degraded' | 'up' = isDown ? 'down' : isDegraded ? 'degraded' : 'up';
-    const color = statusToColor(status);
-    const logo = getLogoForName(serviceName);
-
-    // Geolocation: try name text parsing, then fallback to tech hub with jitter
-    let loc = geolocateFromText(serviceName);
-    if (!loc) {
-      const baseLat = 37.7749;
-      const baseLng = -122.4194;
-      loc = applyJitter(baseLat, baseLng, 1200);
-    } else {
-      loc = applyJitter(loc.latitude, loc.longitude, 50);
-    }
-
-    const description =
-      monitor.last_details ||
-      monitor.last_message ||
-      monitor.description ||
-      monitor.attributes?.description ||
-      (status === 'up'
-        ? 'System operational. All health checks passing.'
-        : `StatusGator monitor reported service as ${rawStatus.toUpperCase()}.`);
-
-    const link =
-      monitor.home_url ||
-      monitor.url ||
-      monitor.attributes?.home_url ||
-      `https://statusgator.com`;
-    const thumbnail = monitor.icon_url || getThumbnailUrl(logo, color);
-    const latency = isDown ? 4500 : isDegraded ? 1200 : 75;
-    const timestamp =
-      Date.parse(
-        monitor.updated_at ||
-        monitor.checked_at ||
-        monitor.attributes?.updated_at ||
-        new Date().toISOString()
-      ) || Date.now();
-
-    outages.push({
-      id: `statusgator-${monitor.id}`,
-      title: serviceName,
-      description,
-      link,
-      thumbnail,
-      latencyMs: latency,
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      uncertaintyKm: loc.uncertaintyKm ?? 200,
-      platform: 'statusgator',
-      status,
-      service: logo,
-      timestamp
-    });
-  }
-
-  return outages;
+  return simulateDefaultState(seed, index);
 }
 
 function generateSimulatedOutages(disaster: string): OutageDto[] {
-  const list: OutageDto[] = [];
   const seed = Math.floor(Date.now() / 60000); // 1-minute seed rotation
+  const timestamp = Date.now() - (seed % 10) * 1000 * 60;
 
-  MOCK_SERVICES.forEach((item, index) => {
-    let status: 'up' | 'degraded' | 'down' = 'up';
-    let latency = 40 + Math.floor(((seed * (index + 3)) % 80)); // base low latency
-    let desc = 'System operational. All health checks passing.';
-
-    if (disaster === 'solar-flare') {
-      status = 'down';
-      latency = 5500 + Math.floor(((seed * (index + 1)) % 3000));
-      desc = 'Solar storm magnetic interference. Global uplink carrier signal lost.';
-    } else if (disaster === 'global-dns') {
-      if (item.service === 'cloudflare' || item.service === 'aws') {
-        status = 'down';
-        latency = 4800 + Math.floor(((seed * (index + 2)) % 1500));
-        desc = 'Recursive DNS queries timing out. Root nameservers unreachable.';
-      } else {
-        status = 'degraded';
-        latency = 1200 + Math.floor(((seed * (index + 1)) % 800));
-        desc = 'Connection degraded. Domain names resolving slowly via fallback gateways.';
-      }
-    } else if (disaster === 'aws-collapse') {
-      if (item.service === 'aws' || item.service === 'vercel' || item.service === 'heroku' || item.service === 'slack') {
-        const isAWS = item.service === 'aws';
-        status = isAWS ? 'down' : 'degraded';
-        latency = (isAWS ? 4200 : 2200) + Math.floor(((seed * (index + 4)) % 1000));
-        desc = isAWS 
-          ? 'EBS Storage Volume degraded performance. EC2 API unavailable.'
-          : 'Degraded network connectivity. Downstream hosting provider AWS experiencing issues.';
-      }
-    } else {
-      // Normal simulation mode: random shifting failures
-      // Seed triggers dynamic outages every few minutes
-      const triggerDown = (seed + index * 7) % 11 === 0;
-      const triggerDegraded = (seed + index * 3) % 7 === 0;
-
-      if (triggerDown) {
-        status = 'down';
-        latency = 3000 + Math.floor(((seed * 19) % 2500));
-        desc = `Connection timeout: Server failed to respond within 3000ms. Tested from geo-probe.`;
-      } else if (triggerDegraded) {
-        status = 'degraded';
-        latency = 600 + Math.floor(((seed * 13) % 900));
-        desc = `Response times elevated: Server response is significantly slower than 200ms baseline.`;
-      }
-    }
-
-    // Apply jitter to coordinates so overlapping hubs (e.g. SF) separate beautifully
+  return MOCK_SERVICES.map((item, index) => {
+    const state = resolveSimulatedState(disaster, item, seed, index);
     const jittered = applyJitter(item.baseLat, item.baseLng, 80);
-    const color = status === 'down' ? 'EF4444' : status === 'degraded' ? 'F59E0B' : '10B981';
+    const color = state.status === 'down' ? 'EF4444' : state.status === 'degraded' ? 'F59E0B' : '10B981';
 
-    list.push({
+    return {
       id: `simulated-${item.id}`,
       title: item.name,
-      description: desc,
+      description: state.desc,
       link: item.link,
       thumbnail: getThumbnailUrl(item.logo, color),
-      latencyMs: latency,
+      latencyMs: state.latency,
       latitude: jittered.latitude,
       longitude: jittered.longitude,
       uncertaintyKm: 80,
       platform: 'simulated',
-      status: status,
+      status: state.status,
       service: item.service,
-      timestamp: Date.now() - (seed % 10) * 1000 * 60
-    });
+      timestamp,
+    };
   });
-
-  return list;
 }

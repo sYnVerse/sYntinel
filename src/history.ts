@@ -92,6 +92,10 @@ function pickWorstServiceStatus(current: ServiceStatus, candidate: ServiceStatus
   return STATUS_SEVERITY[candidate] >= STATUS_SEVERITY[current] ? candidate : current;
 }
 
+function isValidTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 export function clampHistoryHours(hours?: number): number {
   return clampInt(hours, MIN_HISTORY_HOURS, MAX_HISTORY_HOURS, DEFAULT_HISTORY_HOURS);
 }
@@ -160,10 +164,79 @@ export async function getLatestSnapshotTimestamp(db: D1Database): Promise<number
   const row = await db
     .prepare(`SELECT MAX(recorded_at) AS latest FROM status_snapshots`)
     .first<{ latest: number | null }>();
-  if (!row || typeof row.latest !== 'number' || !Number.isFinite(row.latest)) {
-    return null;
+  return row && isValidTimestamp(row.latest) ? row.latest : null;
+}
+
+const INSERT_SNAPSHOT_SQL = `INSERT INTO status_snapshots (service_id, service_name, provider, status, latency_ms, recorded_at) VALUES (?, ?, ?, ?, ?, ?)`;
+const UPSERT_LATEST_STATUS_SQL = `INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE SET status = excluded.status, recorded_at = excluded.recorded_at`;
+const INSERT_TRANSITION_SQL = `INSERT INTO status_transitions (service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+
+function hasStatusChanged(prevStatus: ServiceStatus | null, nextStatus: ServiceStatus): boolean {
+  return prevStatus === null ? nextStatus !== 'up' : prevStatus !== nextStatus;
+}
+
+async function loadPreviousStatusMap(db: D1Database): Promise<Map<string, ServiceStatus>> {
+  const latestResult = await db
+    .prepare(`SELECT service_id, status FROM service_latest_status`)
+    .all<LatestStatusRow>();
+  const map = new Map<string, ServiceStatus>();
+  for (const row of latestResult.results ?? []) {
+    map.set(row.service_id, row.status);
   }
-  return row.latest;
+  return map;
+}
+
+interface SnapshotWriteContext {
+  db: D1Database;
+  provider: string;
+  nowMs: number;
+  previousByService: Map<string, ServiceStatus>;
+  statements: D1PreparedStatement[];
+}
+
+function appendOutageSnapshotStatements(ctx: SnapshotWriteContext, outage: OutageDto): boolean {
+  const latencyMs = sanitizeLatency(outage.latencyMs);
+  const serviceName = outage.title || outage.id;
+  const effectiveProvider = ctx.provider || outage.platform || 'unknown';
+
+  ctx.statements.push(
+    ctx.db
+      .prepare(INSERT_SNAPSHOT_SQL)
+      .bind(outage.id, serviceName, effectiveProvider, outage.status, latencyMs, ctx.nowMs),
+  );
+
+  const prevStatus = ctx.previousByService.get(outage.id) ?? null;
+  if (prevStatus !== outage.status) {
+    ctx.statements.push(
+      ctx.db.prepare(UPSERT_LATEST_STATUS_SQL).bind(outage.id, outage.status, ctx.nowMs),
+    );
+  }
+
+  let transitionInserted = false;
+  if (hasStatusChanged(prevStatus, outage.status)) {
+    const summary = truncateText(
+      outage.description || `Status changed to ${outage.status.toUpperCase()}.`,
+      MAX_TRANSITION_SUMMARY_LENGTH,
+    );
+    ctx.statements.push(
+      ctx.db
+        .prepare(INSERT_TRANSITION_SQL)
+        .bind(
+          outage.id,
+          serviceName,
+          effectiveProvider,
+          prevStatus,
+          outage.status,
+          latencyMs,
+          summary,
+          ctx.nowMs,
+        ),
+    );
+    transitionInserted = true;
+  }
+
+  ctx.previousByService.set(outage.id, outage.status);
+  return transitionInserted;
 }
 
 /**
@@ -178,75 +251,194 @@ export async function recordOutageSnapshots(
   nowMs = Date.now(),
 ): Promise<{ snapshotsInserted: number; transitionsInserted: number }> {
   const cutoffMs = nowMs - RETENTION_MS;
-  const latestResult = await db
-    .prepare(`SELECT service_id, status FROM service_latest_status`)
-    .all<LatestStatusRow>();
+  const ctx: SnapshotWriteContext = {
+    db,
+    provider,
+    nowMs,
+    previousByService: await loadPreviousStatusMap(db),
+    statements: [],
+  };
 
-  const previousByService = new Map<string, ServiceStatus>();
-  for (const row of latestResult.results ?? []) {
-    previousByService.set(row.service_id, row.status);
-  }
-
-  const insertSnapshotSql = `INSERT INTO status_snapshots (service_id, service_name, provider, status, latency_ms, recorded_at) VALUES (?, ?, ?, ?, ?, ?)`;
-  const upsertLatestStatusSql = `INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE SET status = excluded.status, recorded_at = excluded.recorded_at`;
-  const insertTransitionSql = `INSERT INTO status_transitions (service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
-
-  const statements: D1PreparedStatement[] = [];
-  let snapshotsInserted = 0;
   let transitionsInserted = 0;
-
   for (const outage of outages) {
-    const latencyMs = sanitizeLatency(outage.latencyMs);
-    const serviceName = outage.title || outage.id;
-    const effectiveProvider = provider || outage.platform || 'unknown';
-
-    statements.push(
-      db
-        .prepare(insertSnapshotSql)
-        .bind(outage.id, serviceName, effectiveProvider, outage.status, latencyMs, nowMs),
-    );
-    snapshotsInserted += 1;
-
-    const prevStatus = previousByService.get(outage.id) ?? null;
-    if (prevStatus !== outage.status) {
-      statements.push(db.prepare(upsertLatestStatusSql).bind(outage.id, outage.status, nowMs));
-    }
-
-    const hasChanged =
-      prevStatus === null ? outage.status !== 'up' : prevStatus !== outage.status;
-
-    if (hasChanged) {
-      const summary = truncateText(
-        outage.description || `Status changed to ${outage.status.toUpperCase()}.`,
-        MAX_TRANSITION_SUMMARY_LENGTH,
-      );
-      statements.push(
-        db
-          .prepare(insertTransitionSql)
-          .bind(
-            outage.id,
-            serviceName,
-            effectiveProvider,
-            prevStatus,
-            outage.status,
-            latencyMs,
-            summary,
-            nowMs,
-          ),
-      );
+    if (appendOutageSnapshotStatements(ctx, outage)) {
       transitionsInserted += 1;
     }
-
-    previousByService.set(outage.id, outage.status);
   }
 
-  statements.push(
+  ctx.statements.push(
     db.prepare(`DELETE FROM status_snapshots WHERE recorded_at < ?`).bind(cutoffMs),
     db.prepare(`DELETE FROM status_transitions WHERE transitioned_at < ?`).bind(cutoffMs),
   );
 
-  await db.batch(statements);
-  return { snapshotsInserted, transitionsInserted };
+  await db.batch(ctx.statements);
+  return { snapshotsInserted: outages.length, transitionsInserted };
+}
+
+interface BucketAccumulator {
+  startMs: number;
+  endMs: number;
+  status: UptimeBucketStatus;
+  latencySum: number;
+  maxLatencyMs: number | null;
+  sampleCount: number;
+  upCount: number;
+}
+
+function prepareSnapshotStatement(
+  db: D1Database,
+  serviceId: string | null,
+  windowStartMs: number,
+  nowMs: number,
+): D1PreparedStatement {
+  if (serviceId) {
+    return db
+      .prepare(
+        `SELECT service_id, provider, status, latency_ms, recorded_at
+         FROM status_snapshots
+         WHERE service_id = ? AND recorded_at >= ? AND recorded_at <= ?
+         ORDER BY recorded_at ASC, id ASC`,
+      )
+      .bind(serviceId, windowStartMs, nowMs);
+  }
+  return db
+    .prepare(
+      `SELECT service_id, provider, status, latency_ms, recorded_at
+       FROM status_snapshots
+       WHERE recorded_at >= ? AND recorded_at <= ?
+       ORDER BY recorded_at ASC, id ASC`,
+    )
+    .bind(windowStartMs, nowMs);
+}
+
+function prepareTransitionStatement(
+  db: D1Database,
+  serviceId: string | null,
+  windowStartMs: number,
+  nowMs: number,
+): D1PreparedStatement {
+  if (serviceId) {
+    return db
+      .prepare(
+        `SELECT id, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at
+         FROM status_transitions
+         WHERE service_id = ? AND transitioned_at >= ? AND transitioned_at <= ?
+         ORDER BY transitioned_at DESC, id DESC
+         LIMIT ?`,
+      )
+      .bind(serviceId, windowStartMs, nowMs, MAX_TRANSITIONS);
+  }
+  return db
+    .prepare(
+      `SELECT id, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at
+       FROM status_transitions
+       WHERE transitioned_at >= ? AND transitioned_at <= ?
+       ORDER BY transitioned_at DESC, id DESC
+       LIMIT ?`,
+    )
+    .bind(windowStartMs, nowMs, MAX_TRANSITIONS);
+}
+
+function aggregateSnapshotsIntoBuckets(
+  snapshots: SnapshotRow[],
+  windowStartMs: number,
+  windowMs: number,
+  bucketCount: number,
+): { buckets: HistoryBucketDto[]; upSamples: number } {
+  const bucketDurationMs = windowMs / bucketCount;
+  const bucketAcc: BucketAccumulator[] = Array.from({ length: bucketCount }, (_, index) => ({
+    startMs: Math.round(windowStartMs + index * bucketDurationMs),
+    endMs: Math.round(windowStartMs + (index + 1) * bucketDurationMs),
+    status: 'unknown' as UptimeBucketStatus,
+    latencySum: 0,
+    maxLatencyMs: null,
+    sampleCount: 0,
+    upCount: 0,
+  }));
+
+  let upSamples = 0;
+  for (const row of snapshots) {
+    const rawIdx = Math.floor((row.recorded_at - windowStartMs) / bucketDurationMs);
+    const idx = Math.min(bucketCount - 1, Math.max(0, rawIdx));
+    const bucket = bucketAcc[idx];
+    const latency = sanitizeLatency(row.latency_ms);
+
+    bucket.status = pickWorstStatus(bucket.status, row.status);
+    bucket.latencySum += latency;
+    bucket.maxLatencyMs =
+      bucket.maxLatencyMs === null ? latency : Math.max(bucket.maxLatencyMs, latency);
+    bucket.sampleCount += 1;
+    if (row.status === 'up') {
+      bucket.upCount += 1;
+      upSamples += 1;
+    }
+  }
+
+  const buckets = bucketAcc.map((bucket) => ({
+    startMs: bucket.startMs,
+    endMs: bucket.endMs,
+    status: bucket.status,
+    avgLatencyMs:
+      bucket.sampleCount > 0 ? Math.round(bucket.latencySum / bucket.sampleCount) : null,
+    maxLatencyMs: bucket.maxLatencyMs,
+    sampleCount: bucket.sampleCount,
+    upCount: bucket.upCount,
+  }));
+  return { buckets, upSamples };
+}
+
+function buildFleetLatencySeries(snapshots: SnapshotRow[]): LatencyPointDto[] {
+  // Group fleet-wide snapshots by timestamp so each sparkline point reflects one poll cycle.
+  const byTimestamp = new Map<
+    number,
+    { latencySum: number; count: number; status: ServiceStatus }
+  >();
+  for (const row of snapshots) {
+    const latency = sanitizeLatency(row.latency_ms);
+    const existing = byTimestamp.get(row.recorded_at);
+    if (existing) {
+      existing.latencySum += latency;
+      existing.count += 1;
+      existing.status = pickWorstServiceStatus(existing.status, row.status);
+    } else {
+      byTimestamp.set(row.recorded_at, { latencySum: latency, count: 1, status: row.status });
+    }
+  }
+  return Array.from(byTimestamp.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([timestamp, agg]) => ({
+      timestamp,
+      latencyMs: Math.round(agg.latencySum / agg.count),
+      status: agg.status,
+    }));
+}
+
+function buildRawLatencySeries(
+  snapshots: SnapshotRow[],
+  serviceId: string | null,
+): LatencyPointDto[] {
+  if (!serviceId) {
+    return buildFleetLatencySeries(snapshots);
+  }
+  return snapshots.map((row) => ({
+    timestamp: row.recorded_at,
+    latencyMs: sanitizeLatency(row.latency_ms),
+    status: row.status,
+  }));
+}
+
+function mapHistoryTransitionRow(row: TransitionRow): StatusTransitionDto {
+  return {
+    id: row.id,
+    serviceId: row.service_id,
+    serviceName: row.service_name,
+    provider: row.provider,
+    previousStatus: row.previous_status,
+    nextStatus: row.next_status,
+    latencyMs: sanitizeLatency(row.latency_ms),
+    summary: row.summary,
+    transitionedAt: row.transitioned_at,
+  };
 }
 
 /**
@@ -269,47 +461,9 @@ export async function queryServiceHistory(
   const windowStartMs = nowMs - windowMs;
   const normalizedServiceId = options.serviceId?.trim() || null;
 
-  const snapshotsStmt = normalizedServiceId
-    ? db
-        .prepare(
-          `SELECT service_id, provider, status, latency_ms, recorded_at
-           FROM status_snapshots
-           WHERE service_id = ? AND recorded_at >= ? AND recorded_at <= ?
-           ORDER BY recorded_at ASC, id ASC`,
-        )
-        .bind(normalizedServiceId, windowStartMs, nowMs)
-    : db
-        .prepare(
-          `SELECT service_id, provider, status, latency_ms, recorded_at
-           FROM status_snapshots
-           WHERE recorded_at >= ? AND recorded_at <= ?
-           ORDER BY recorded_at ASC, id ASC`,
-        )
-        .bind(windowStartMs, nowMs);
-
-  const transitionsStmt = normalizedServiceId
-    ? db
-        .prepare(
-          `SELECT id, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at
-           FROM status_transitions
-           WHERE service_id = ? AND transitioned_at >= ? AND transitioned_at <= ?
-           ORDER BY transitioned_at DESC, id DESC
-           LIMIT ?`,
-        )
-        .bind(normalizedServiceId, windowStartMs, nowMs, MAX_TRANSITIONS)
-    : db
-        .prepare(
-          `SELECT id, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at
-           FROM status_transitions
-           WHERE transitioned_at >= ? AND transitioned_at <= ?
-           ORDER BY transitioned_at DESC, id DESC
-           LIMIT ?`,
-        )
-        .bind(windowStartMs, nowMs, MAX_TRANSITIONS);
-
   const [snapshotsRes, transitionsRes] = await Promise.all([
-    snapshotsStmt.all<SnapshotRow>(),
-    transitionsStmt.all<TransitionRow>(),
+    prepareSnapshotStatement(db, normalizedServiceId, windowStartMs, nowMs).all<SnapshotRow>(),
+    prepareTransitionStatement(db, normalizedServiceId, windowStartMs, nowMs).all<TransitionRow>(),
   ]);
 
   const snapshots = snapshotsRes.results ?? [];
@@ -322,109 +476,24 @@ export async function queryServiceHistory(
     });
   }
 
-  const bucketDurationMs = windowMs / bucketCount;
-  const bucketAcc = Array.from({ length: bucketCount }, (_, index) => ({
-    startMs: Math.round(windowStartMs + index * bucketDurationMs),
-    endMs: Math.round(windowStartMs + (index + 1) * bucketDurationMs),
-    status: 'unknown' as UptimeBucketStatus,
-    latencySum: 0,
-    maxLatencyMs: null as number | null,
-    sampleCount: 0,
-    upCount: 0,
-  }));
-
-  let upSamples = 0;
-
-  for (const row of snapshots) {
-    const rawIdx = Math.floor((row.recorded_at - windowStartMs) / bucketDurationMs);
-    const idx = Math.min(bucketCount - 1, Math.max(0, rawIdx));
-    const bucket = bucketAcc[idx];
-    const latency = sanitizeLatency(row.latency_ms);
-
-    bucket.status = pickWorstStatus(bucket.status, row.status);
-    bucket.latencySum += latency;
-    bucket.maxLatencyMs =
-      bucket.maxLatencyMs === null ? latency : Math.max(bucket.maxLatencyMs, latency);
-    bucket.sampleCount += 1;
-    if (row.status === 'up') {
-      bucket.upCount += 1;
-      upSamples += 1;
-    }
-  }
-
-  const buckets: HistoryBucketDto[] = bucketAcc.map((bucket) => ({
-    startMs: bucket.startMs,
-    endMs: bucket.endMs,
-    status: bucket.status,
-    avgLatencyMs:
-      bucket.sampleCount > 0 ? Math.round(bucket.latencySum / bucket.sampleCount) : null,
-    maxLatencyMs: bucket.maxLatencyMs,
-    sampleCount: bucket.sampleCount,
-    upCount: bucket.upCount,
-  }));
-
-  let rawLatencySeries: LatencyPointDto[];
-  if (normalizedServiceId) {
-    rawLatencySeries = snapshots.map((row) => ({
-      timestamp: row.recorded_at,
-      latencyMs: sanitizeLatency(row.latency_ms),
-      status: row.status,
-    }));
-  } else {
-    // Group fleet-wide snapshots by timestamp so each sparkline point reflects one poll cycle.
-    const byTimestamp = new Map<
-      number,
-      { latencySum: number; count: number; status: ServiceStatus }
-    >();
-    for (const row of snapshots) {
-      const latency = sanitizeLatency(row.latency_ms);
-      const existing = byTimestamp.get(row.recorded_at);
-      if (existing) {
-        existing.latencySum += latency;
-        existing.count += 1;
-        existing.status = pickWorstServiceStatus(existing.status, row.status);
-      } else {
-        byTimestamp.set(row.recorded_at, {
-          latencySum: latency,
-          count: 1,
-          status: row.status,
-        });
-      }
-    }
-    rawLatencySeries = Array.from(byTimestamp.entries())
-      .sort(([a], [b]) => a - b)
-      .map(([timestamp, agg]) => ({
-        timestamp,
-        latencyMs: Math.round(agg.latencySum / agg.count),
-        status: agg.status,
-      }));
-  }
-
+  const { buckets, upSamples } = aggregateSnapshotsIntoBuckets(
+    snapshots,
+    windowStartMs,
+    windowMs,
+    bucketCount,
+  );
+  const rawLatencySeries = buildRawLatencySeries(snapshots, normalizedServiceId);
   const latencySeries = downsampleLatencySeries(rawLatencySeries, MAX_LATENCY_SERIES_POINTS);
-
-  const transitions: StatusTransitionDto[] = (transitionsRes.results ?? []).map((row) => ({
-    id: row.id,
-    serviceId: row.service_id,
-    serviceName: row.service_name,
-    provider: row.provider,
-    previousStatus: row.previous_status,
-    nextStatus: row.next_status,
-    latencyMs: sanitizeLatency(row.latency_ms),
-    summary: row.summary,
-    transitionedAt: row.transitioned_at,
-  }));
-
+  const transitions = (transitionsRes.results ?? []).map(mapHistoryTransitionRow);
   const totalSamples = snapshots.length;
-  const uptimePercent = Math.round((upSamples / totalSamples) * 1000) / 10;
-  const latestProvider = snapshots[snapshots.length - 1]?.provider || 'd1';
 
   return {
     mode: 'live',
-    provider: latestProvider,
+    provider: snapshots[snapshots.length - 1]?.provider || 'd1',
     serviceId: normalizedServiceId,
     hours,
     generatedAt: nowMs,
-    uptimePercent,
+    uptimePercent: Math.round((upSamples / totalSamples) * 1000) / 10,
     totalSamples,
     buckets,
     latencySeries,

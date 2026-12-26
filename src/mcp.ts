@@ -179,21 +179,35 @@ function clampTransitionsLimit(value: unknown): number {
   return Math.min(MAX_TRANSITIONS_LIMIT, Math.max(MIN_TRANSITIONS_LIMIT, Math.trunc(value)));
 }
 
-function jsonRpcResult(id: string | number | null, result: unknown, status = 200): Response {
-  return new Response(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      result,
-    }),
-    {
-      status,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function assertOptionalFiniteNumber(value: unknown, message: string): void {
+  if (value === undefined) {
+    return;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new InvalidToolArgsError(message);
+  }
+}
+
+function buildJsonRpcResponse(
+  id: string | number | null,
+  body: Record<string, unknown>,
+  status = 200,
+): Response {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id, ...body }), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
     },
-  );
+  });
+}
+
+function jsonRpcResult(id: string | number | null, result: unknown, status = 200): Response {
+  return buildJsonRpcResponse(id, { result }, status);
 }
 
 function jsonRpcError(
@@ -202,47 +216,26 @@ function jsonRpcError(
   message: string,
   status = 200,
 ): Response {
-  return new Response(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      error: {
-        code,
-        message,
-      },
-    }),
-    {
-      status,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
-    },
-  );
+  return buildJsonRpcResponse(id, { error: { code, message } }, status);
+}
+
+function buildToolResponse(
+  id: string | number | null,
+  text: string,
+  isError: boolean,
+): Response {
+  return jsonRpcResult(id, {
+    content: [{ type: 'text', text }],
+    isError,
+  });
 }
 
 function toolSuccess(id: string | number | null, payload: unknown): Response {
-  return jsonRpcResult(id, {
-    content: [
-      {
-        type: 'text',
-        text: JSON.stringify(payload, null, 2),
-      },
-    ],
-    isError: false,
-  });
+  return buildToolResponse(id, JSON.stringify(payload, null, 2), false);
 }
 
 function toolError(id: string | number | null, message: string): Response {
-  return jsonRpcResult(id, {
-    content: [
-      {
-        type: 'text',
-        text: message,
-      },
-    ],
-    isError: true,
-  });
+  return buildToolResponse(id, message, true);
 }
 
 function requireDb(db: D1Database | undefined): D1Database {
@@ -250,6 +243,30 @@ function requireDb(db: D1Database | undefined): D1Database {
     throw new Error('D1 DB binding is not configured.');
   }
   return db;
+}
+
+function computeOverallStatus(
+  total: number,
+  down: number,
+  degraded: number,
+): ServiceStatus | 'unknown' {
+  if (total === 0) return 'unknown';
+  if (down > 0) return 'down';
+  return degraded > 0 ? 'degraded' : 'up';
+}
+
+function mapTransitionRow(row: TransitionEntryRow) {
+  return {
+    id: row.id,
+    serviceId: row.service_id,
+    serviceName: row.service_name,
+    provider: row.provider,
+    previousStatus: row.previous_status,
+    nextStatus: row.next_status,
+    latencyMs: row.latency_ms,
+    summary: row.summary,
+    transitionedAt: row.transitioned_at,
+  };
 }
 
 async function runGetGlobalStatus(db: D1Database) {
@@ -262,45 +279,29 @@ async function runGetGlobalStatus(db: D1Database) {
     .all<LatestStatusEntryRow>();
 
   const rows = res.results ?? [];
-  let up = 0;
-  let degraded = 0;
-  let down = 0;
+  const summary = { up: 0, degraded: 0, down: 0 };
   let latestRecordedAt: number | null = null;
   const impacted: Array<{ serviceId: string; status: ServiceStatus; recordedAt: number }> = [];
 
   for (const row of rows) {
-    if (row.status === 'down') {
-      down += 1;
+    summary[row.status] += 1;
+    if (row.status !== 'up') {
       impacted.push({
         serviceId: row.service_id,
         status: row.status,
         recordedAt: row.recorded_at,
       });
-    } else if (row.status === 'degraded') {
-      degraded += 1;
-      impacted.push({
-        serviceId: row.service_id,
-        status: row.status,
-        recordedAt: row.recorded_at,
-      });
-    } else {
-      up += 1;
     }
     if (latestRecordedAt === null || row.recorded_at > latestRecordedAt) {
       latestRecordedAt = row.recorded_at;
     }
   }
 
-  const overallStatus: ServiceStatus | 'unknown' =
-    rows.length === 0 ? 'unknown' : down > 0 ? 'down' : degraded > 0 ? 'degraded' : 'up';
-
   return {
-    overallStatus,
+    overallStatus: computeOverallStatus(rows.length, summary.down, summary.degraded),
     counts: {
       total: rows.length,
-      up,
-      degraded,
-      down,
+      ...summary,
     },
     latestRecordedAt,
     impactedServices: impacted,
@@ -352,46 +353,17 @@ async function runGetServiceStatus(db: D1Database | undefined, args: Record<stri
     serviceId: latestRow.service_id,
     status: latestRow.status,
     recordedAt: latestRow.recorded_at,
-    latestTransition: transitionRow
-      ? {
-          id: transitionRow.id,
-          serviceId: transitionRow.service_id,
-          serviceName: transitionRow.service_name,
-          provider: transitionRow.provider,
-          previousStatus: transitionRow.previous_status,
-          nextStatus: transitionRow.next_status,
-          latencyMs: transitionRow.latency_ms,
-          summary: transitionRow.summary,
-          transitionedAt: transitionRow.transitioned_at,
-        }
-      : null,
+    latestTransition: transitionRow ? mapTransitionRow(transitionRow) : null,
   };
 }
 
-async function runGetRecentTransitions(
-  db: D1Database | undefined,
-  args: Record<string, unknown>,
-  nowMs = Date.now(),
-) {
-  const rawLimit = args['limit'];
-  if (rawLimit !== undefined && (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit))) {
-    throw new InvalidToolArgsError('limit must be a finite number between 1 and 50.');
-  }
-  const rawHours = args['hours'];
-  if (rawHours !== undefined && (typeof rawHours !== 'number' || !Number.isFinite(rawHours))) {
-    throw new InvalidToolArgsError('hours must be a finite number between 1 and 168.');
-  }
-  const rawStatus = args['status'];
-  if (rawStatus !== undefined && !isServiceStatus(rawStatus)) {
-    throw new InvalidToolArgsError('status must be one of: up, degraded, down.');
-  }
-
-  const database = requireDb(db);
-  const limit = clampTransitionsLimit(rawLimit);
-  const hours = clampHistoryHours(rawHours);
-  const sinceMs = nowMs - hours * HOUR_MS;
-
-  const stmt = rawStatus
+async function queryTransitionRows(
+  database: D1Database,
+  sinceMs: number,
+  statusFilter: ServiceStatus | undefined,
+  limit: number,
+): Promise<TransitionEntryRow[]> {
+  const stmt = statusFilter
     ? database
         .prepare(
           `SELECT id, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at
@@ -400,7 +372,7 @@ async function runGetRecentTransitions(
            ORDER BY transitioned_at DESC, id DESC
            LIMIT ?`,
         )
-        .bind(sinceMs, rawStatus, limit)
+        .bind(sinceMs, statusFilter, limit)
     : database
         .prepare(
           `SELECT id, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at
@@ -412,17 +384,28 @@ async function runGetRecentTransitions(
         .bind(sinceMs, limit);
 
   const res = await stmt.all<TransitionEntryRow>();
-  const transitions = (res.results ?? []).map((row) => ({
-    id: row.id,
-    serviceId: row.service_id,
-    serviceName: row.service_name,
-    provider: row.provider,
-    previousStatus: row.previous_status,
-    nextStatus: row.next_status,
-    latencyMs: row.latency_ms,
-    summary: row.summary,
-    transitionedAt: row.transitioned_at,
-  }));
+  return res.results ?? [];
+}
+
+async function runGetRecentTransitions(
+  db: D1Database | undefined,
+  args: Record<string, unknown>,
+  nowMs = Date.now(),
+) {
+  const rawLimit = args['limit'];
+  const rawHours = args['hours'];
+  const rawStatus = args['status'];
+
+  assertOptionalFiniteNumber(rawLimit, 'limit must be a finite number between 1 and 50.');
+  assertOptionalFiniteNumber(rawHours, 'hours must be a finite number between 1 and 168.');
+  if (rawStatus !== undefined && !isServiceStatus(rawStatus)) {
+    throw new InvalidToolArgsError('status must be one of: up, degraded, down.');
+  }
+
+  const limit = clampTransitionsLimit(rawLimit);
+  const hours = clampHistoryHours(rawHours as number | undefined);
+  const rows = await queryTransitionRows(requireDb(db), nowMs - hours * HOUR_MS, rawStatus, limit);
+  const transitions = rows.map(mapTransitionRow);
 
   return {
     hours,
@@ -443,12 +426,10 @@ async function runGetServiceHistory(
     throw new InvalidToolArgsError('service_id must be a string when provided.');
   }
   const rawHours = args['hours'];
-  if (rawHours !== undefined && (typeof rawHours !== 'number' || !Number.isFinite(rawHours))) {
-    throw new InvalidToolArgsError('hours must be a finite number between 1 and 168.');
-  }
+  assertOptionalFiniteNumber(rawHours, 'hours must be a finite number between 1 and 168.');
 
   const serviceId = rawServiceId?.trim() || null;
-  const hours = clampHistoryHours(rawHours);
+  const hours = clampHistoryHours(rawHours as number | undefined);
   return queryServiceHistory(requireDb(db), { serviceId, hours, nowMs });
 }
 
@@ -572,12 +553,8 @@ export function handleMcpManifestRequest(request: Request): Response {
   return buildDiscoveryResponse(request, buildMcpManifest());
 }
 
-export async function handleMcpRequest(
-  request: Request,
-  db: D1Database | undefined,
-  nowMs = Date.now(),
-): Promise<Response> {
-  if (request.method === 'GET') {
+function checkMcpMethodAllowed(method: string): Response | null {
+  if (method === 'GET') {
     return new Response('Method Not Allowed: use POST for stateless MCP JSON-RPC requests.', {
       status: 405,
       headers: {
@@ -586,28 +563,41 @@ export async function handleMcpRequest(
       },
     });
   }
-
-  if (request.method === 'DELETE') {
+  if (method === 'DELETE') {
     return new Response(null, { status: 204 });
   }
-
-  if (request.method !== 'POST') {
+  if (method !== 'POST') {
     return new Response('Method Not Allowed', {
       status: 405,
-      headers: {
-        Allow: 'POST, OPTIONS, DELETE',
-      },
+      headers: { Allow: 'POST, OPTIONS, DELETE' },
     });
   }
+  return null;
+}
 
+interface ParsedRpcCall {
+  id: string | number | null;
+  hasId: boolean;
+  method: string;
+  params: Record<string, unknown>;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isValidRpcEnvelope(rpc: Partial<JsonRpcRequest>): boolean {
+  return rpc.jsonrpc === '2.0' && isNonEmptyString(rpc.method);
+}
+
+async function parseJsonRpcPayload(request: Request): Promise<ParsedRpcCall | Response> {
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return jsonRpcError(null, -32700, 'Parse error: invalid JSON payload.', 400);
   }
-
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+  if (!isPlainObject(body)) {
     return jsonRpcError(null, -32600, 'Invalid Request: expected a JSON-RPC 2.0 object.', 400);
   }
 
@@ -615,88 +605,133 @@ export async function handleMcpRequest(
   const hasId = Object.prototype.hasOwnProperty.call(rpc, 'id') && rpc.id !== undefined;
   const id = (rpc.id ?? null) as string | number | null;
 
-  if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !rpc.method.trim()) {
+  if (!isValidRpcEnvelope(rpc)) {
     return jsonRpcError(id, -32600, 'Invalid Request: missing jsonrpc "2.0" or method.', 400);
   }
 
-  const method = rpc.method.trim();
-  const params =
-    rpc.params && typeof rpc.params === 'object' && !Array.isArray(rpc.params)
-      ? rpc.params
-      : {};
+  return {
+    id,
+    hasId,
+    method: rpc.method!.trim(),
+    params: isPlainObject(rpc.params) ? rpc.params : {},
+  };
+}
+
+function handleInitializeMethod(id: string | number | null, params: Record<string, unknown>): Response {
+  const requestedVersion =
+    typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
+  const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)
+    ? requestedVersion
+    : MCP_DEFAULT_PROTOCOL_VERSION;
+
+  return jsonRpcResult(id, {
+    protocolVersion,
+    capabilities: { tools: {} },
+    serverInfo: {
+      name: MCP_SERVER_NAME,
+      version: MCP_SERVER_VERSION,
+    },
+  });
+}
+
+function parseToolArgs(rawArgs: unknown): Record<string, unknown> | null {
+  if (rawArgs === undefined) return {};
+  return isPlainObject(rawArgs) ? rawArgs : null;
+}
+
+async function dispatchToolCall(
+  toolName: string,
+  args: Record<string, unknown>,
+  db: D1Database | undefined,
+  nowMs: number,
+): Promise<{ found: true; result: unknown } | { found: false }> {
+  switch (toolName) {
+    case 'get_global_status':
+      return { found: true, result: await runGetGlobalStatus(requireDb(db)) };
+    case 'get_service_status':
+      return { found: true, result: await runGetServiceStatus(db, args) };
+    case 'get_recent_transitions':
+      return { found: true, result: await runGetRecentTransitions(db, args, nowMs) };
+    case 'get_service_history':
+      return { found: true, result: await runGetServiceHistory(db, args, nowMs) };
+    default:
+      return { found: false };
+  }
+}
+
+async function handleToolsCallMethod(
+  id: string | number | null,
+  params: Record<string, unknown>,
+  db: D1Database | undefined,
+  nowMs: number,
+): Promise<Response> {
+  const toolName = typeof params['name'] === 'string' ? params['name'].trim() : '';
+  if (!toolName) {
+    return jsonRpcError(id, -32602, 'Invalid params: tool name is required.');
+  }
+  const args = parseToolArgs(params['arguments']);
+  if (args === null) {
+    return jsonRpcError(id, -32602, 'Invalid params: arguments must be an object.');
+  }
+
+  try {
+    const outcome = await dispatchToolCall(toolName, args, db, nowMs);
+    if (!outcome.found) {
+      return jsonRpcError(id, -32601, `Unknown tool: ${toolName}`);
+    }
+    return toolSuccess(id, outcome.result);
+  } catch (err) {
+    if (err instanceof InvalidToolArgsError) {
+      return toolError(id, err.message);
+    }
+    console.error(`MCP tool "${toolName}" failed:`, err);
+    return toolError(id, `Tool "${toolName}" failed: database query unavailable.`);
+  }
+}
+
+function isNotificationCall(call: ParsedRpcCall): boolean {
+  return !call.hasId || call.method.startsWith('notifications/');
+}
+
+function dispatchRpcMethod(
+  parsed: ParsedRpcCall,
+  db: D1Database | undefined,
+  nowMs: number,
+): Response | Promise<Response> {
+  const { id, method, params } = parsed;
+  switch (method) {
+    case 'initialize':
+      return handleInitializeMethod(id, params);
+    case 'ping':
+      return jsonRpcResult(id, {});
+    case 'tools/list':
+      return jsonRpcResult(id, { tools: MCP_TOOLS });
+    case 'tools/call':
+      return handleToolsCallMethod(id, params, db, nowMs);
+    default:
+      return jsonRpcError(id, -32601, `Method not found: ${method}`);
+  }
+}
+
+export async function handleMcpRequest(
+  request: Request,
+  db: D1Database | undefined,
+  nowMs = Date.now(),
+): Promise<Response> {
+  const methodError = checkMcpMethodAllowed(request.method);
+  if (methodError) {
+    return methodError;
+  }
+
+  const parsed = await parseJsonRpcPayload(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
 
   // JSON-RPC notifications (no id) require no response payload.
-  if (!hasId || method.startsWith('notifications/')) {
+  if (isNotificationCall(parsed)) {
     return new Response(null, { status: 202 });
   }
 
-  if (method === 'initialize') {
-    const requestedVersion =
-      typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
-    const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)
-      ? requestedVersion
-      : MCP_DEFAULT_PROTOCOL_VERSION;
-
-    return jsonRpcResult(id, {
-      protocolVersion,
-      capabilities: {
-        tools: {},
-      },
-      serverInfo: {
-        name: MCP_SERVER_NAME,
-        version: MCP_SERVER_VERSION,
-      },
-    });
-  }
-
-  if (method === 'ping') {
-    return jsonRpcResult(id, {});
-  }
-
-  if (method === 'tools/list') {
-    return jsonRpcResult(id, {
-      tools: MCP_TOOLS,
-    });
-  }
-
-  if (method === 'tools/call') {
-    const toolName = typeof params['name'] === 'string' ? params['name'].trim() : '';
-    const rawArgs = params['arguments'];
-    const args =
-      rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)
-        ? (rawArgs as Record<string, unknown>)
-        : rawArgs === undefined
-          ? {}
-          : null;
-
-    if (!toolName) {
-      return jsonRpcError(id, -32602, 'Invalid params: tool name is required.');
-    }
-    if (args === null) {
-      return jsonRpcError(id, -32602, 'Invalid params: arguments must be an object.');
-    }
-
-    try {
-      switch (toolName) {
-        case 'get_global_status':
-          return toolSuccess(id, await runGetGlobalStatus(requireDb(db)));
-        case 'get_service_status':
-          return toolSuccess(id, await runGetServiceStatus(db, args));
-        case 'get_recent_transitions':
-          return toolSuccess(id, await runGetRecentTransitions(db, args, nowMs));
-        case 'get_service_history':
-          return toolSuccess(id, await runGetServiceHistory(db, args, nowMs));
-        default:
-          return jsonRpcError(id, -32601, `Unknown tool: ${toolName}`);
-      }
-    } catch (err) {
-      if (err instanceof InvalidToolArgsError) {
-        return toolError(id, err.message);
-      }
-      console.error(`MCP tool "${toolName}" failed:`, err);
-      return toolError(id, `Tool "${toolName}" failed: database query unavailable.`);
-    }
-  }
-
-  return jsonRpcError(id, -32601, `Method not found: ${method}`);
+  return dispatchRpcMethod(parsed, db, nowMs);
 }

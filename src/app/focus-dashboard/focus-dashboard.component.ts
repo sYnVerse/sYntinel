@@ -46,6 +46,53 @@ import { FocusLatencyCardComponent } from './focus-latency-card.component';
 import { FocusSlaCardComponent } from './focus-sla-card.component';
 
 const FOCUS_AUTO_REFRESH_MS = 60_000;
+const HISTORY_REFRESH_KEYS = ['selectedOutage', 'apiMode', 'currentSimulation', 'allOutages'] as const;
+
+function hasChangedAfterInit(changes: SimpleChanges, key: string): boolean {
+  return Boolean(changes[key] && !changes[key].firstChange);
+}
+
+function hasAnyChangedAfterInit(changes: SimpleChanges, keys: readonly string[]): boolean {
+  return keys.some((key) => hasChangedAfterInit(changes, key));
+}
+
+async function copyTextWithClipboardApi(text: string): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function copyTextWithExecCommand(text: string): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const copied = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
+function isLiveHistoryPayload(
+  history: ServiceHistoryResponseDto | null,
+): history is ServiceHistoryResponseDto {
+  return Boolean(history && history.mode === 'live' && history.totalSamples > 0);
+}
 
 @Component({
   selector: 'app-focus-dashboard',
@@ -102,22 +149,21 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['selectedOutage'] && !changes['selectedOutage'].firstChange) {
-      const next = changes['selectedOutage'].currentValue as GlobeOutagePoint | null;
-      const prev = changes['selectedOutage'].previousValue as GlobeOutagePoint | null;
-      if (next && next.markerId !== prev?.markerId) {
-        this.focusScope = 'service';
-      }
+    if (this.didSelectedOutageMarkerChange(changes)) {
+      this.focusScope = 'service';
     }
-
-    if (
-      (changes['selectedOutage'] && !changes['selectedOutage'].firstChange) ||
-      (changes['apiMode'] && !changes['apiMode'].firstChange) ||
-      (changes['currentSimulation'] && !changes['currentSimulation'].firstChange) ||
-      (changes['allOutages'] && !changes['allOutages'].firstChange)
-    ) {
+    if (hasAnyChangedAfterInit(changes, HISTORY_REFRESH_KEYS)) {
       this.refreshFocusHistory();
     }
+  }
+
+  private didSelectedOutageMarkerChange(changes: SimpleChanges): boolean {
+    if (!hasChangedAfterInit(changes, 'selectedOutage')) {
+      return false;
+    }
+    const next = changes['selectedOutage'].currentValue as GlobeOutagePoint | null;
+    const prev = changes['selectedOutage'].previousValue as GlobeOutagePoint | null;
+    return Boolean(next && next.markerId !== prev?.markerId);
   }
 
   ngOnDestroy(): void {
@@ -235,8 +281,20 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
     return 48;
   }
 
+  private get hasLiveLatencySeries(): boolean {
+    return Boolean(this.hasFocusLiveHistory && this.focusHistory?.latencySeries.length);
+  }
+
+  private getSimulatedBarScale(status: ServiceStatus): number {
+    if (this.effectiveFocusScope !== 'service' || !this.selectedOutage) {
+      return 0.1;
+    }
+    if (status === 'down') return 1;
+    return status === 'degraded' ? 0.5 : 0.15;
+  }
+
   get focusLatencyBars(): FocusLatencyBar[] {
-    if (this.hasFocusLiveHistory && this.focusHistory && this.focusHistory.latencySeries.length > 0) {
+    if (this.hasLiveLatencySeries && this.focusHistory) {
       const series = this.focusHistory.latencySeries;
       const maxLatency = Math.max(1, ...series.map((p) => p.latencyMs));
       return series.map((point) => ({
@@ -250,14 +308,7 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
       this.effectiveFocusScope === 'service' && this.selectedOutage
         ? this.selectedOutage.status
         : 'up';
-    const scale =
-      this.effectiveFocusScope === 'service' && this.selectedOutage
-        ? status === 'down'
-          ? 1
-          : status === 'degraded'
-            ? 0.5
-            : 0.15
-        : 0.1;
+    const scale = this.getSimulatedBarScale(status);
     return FocusDashboardComponent.simulatedFocusBars.map((height) => ({
       heightPercent: height * scale,
       status,
@@ -266,19 +317,15 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   get focusLatencyAxisLabels(): FocusLatencyAxisLabels {
-    if (this.hasFocusLiveHistory && this.focusHistory && this.focusHistory.latencySeries.length > 0) {
+    if (this.hasLiveLatencySeries && this.focusHistory) {
       const series = this.focusHistory.latencySeries;
       const latencies = series.map((p) => p.latencyMs);
       const timestamps = series.map((p) => p.timestamp);
-      const minMs = Math.min(...latencies);
-      const maxMs = Math.max(...latencies);
-      const startMs = Math.min(...timestamps);
-      const endMs = Math.max(...timestamps);
       return {
-        minLabel: `${minMs.toLocaleString()} ms`,
-        maxLabel: `${maxMs.toLocaleString()} ms`,
-        startLabel: `${this.formatWindowTimestamp(startMs)} UTC`,
-        endLabel: `${this.formatWindowTimestamp(endMs)} UTC`,
+        minLabel: `${Math.min(...latencies).toLocaleString()} ms`,
+        maxLabel: `${Math.max(...latencies).toLocaleString()} ms`,
+        startLabel: `${this.formatWindowTimestamp(Math.min(...timestamps))} UTC`,
+        endLabel: `${this.formatWindowTimestamp(Math.max(...timestamps))} UTC`,
       };
     }
 
@@ -291,17 +338,18 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   get focusUptimeBuckets(): FocusUptimeBucketView[] {
-    if (this.hasFocusLiveHistory && this.focusHistory && this.focusHistory.buckets.length > 0) {
-      return this.focusHistory.buckets.map((bucket) => ({
-        status: bucket.status,
-        title: formatBucketTooltip(bucket),
-      }));
+    const buckets = this.hasFocusLiveHistory ? this.focusHistory?.buckets : null;
+    if (!buckets || buckets.length === 0) {
+      return [];
     }
-    return [];
+    return buckets.map((bucket) => ({
+      status: bucket.status,
+      title: formatBucketTooltip(bucket),
+    }));
   }
 
   get focusLatencyTelemetry(): { avgMs: number | null; peakMs: number | null } {
-    if (!this.hasFocusLiveHistory || !this.focusHistory || this.focusHistory.latencySeries.length === 0) {
+    if (!this.hasLiveLatencySeries || !this.focusHistory) {
       return { avgMs: null, peakMs: null };
     }
     const series = this.focusHistory.latencySeries;
@@ -516,54 +564,45 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
 
   async copyBadgeMarkdown(): Promise<void> {
     const markdown = this.focusBadgeMarkdown;
-    let copied = false;
-
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(markdown);
-        copied = true;
-      } catch {
-        copied = false;
-      }
-    }
-
+    let copied = await copyTextWithClipboardApi(markdown);
     if (this.destroyed) {
       return;
     }
-
-    if (!copied && typeof document !== 'undefined') {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = markdown;
-        textarea.setAttribute('readonly', '');
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
+    if (!copied) {
+      copied = copyTextWithExecCommand(markdown);
     }
-
     if (copied && !this.destroyed) {
-      this.ngZone.run(() => {
-        this.badgeCopied = true;
-        if (this.badgeCopyResetId !== null) {
-          clearTimeout(this.badgeCopyResetId);
-        }
-        this.badgeCopyResetId = setTimeout(() => {
-          if (this.destroyed) {
-            return;
-          }
-          this.badgeCopied = false;
-          this.badgeCopyResetId = null;
-          this.cdr.detectChanges();
-        }, 2000);
-        this.cdr.detectChanges();
-      });
+      this.markBadgeCopied();
     }
+  }
+
+  private markBadgeCopied(): void {
+    this.ngZone.run(() => {
+      this.badgeCopied = true;
+      if (this.badgeCopyResetId !== null) {
+        clearTimeout(this.badgeCopyResetId);
+      }
+      this.badgeCopyResetId = setTimeout(() => {
+        if (this.destroyed) {
+          return;
+        }
+        this.badgeCopied = false;
+        this.badgeCopyResetId = null;
+        this.cdr.detectChanges();
+      }, 2000);
+      this.cdr.detectChanges();
+    });
+  }
+
+  private isFocusHistoryStale(serviceId: string | null, hours: FocusTimeframeHours): boolean {
+    if (!this.focusHistory) {
+      return false;
+    }
+    return this.focusHistory.serviceId !== serviceId || this.focusHistory.hours !== hours;
+  }
+
+  private shouldAbortHistoryUpdate(seq: number, signal: AbortSignal): boolean {
+    return this.destroyed || seq !== this.focusHistoryRequestSeq || signal.aborted;
   }
 
   refreshFocusHistory(options?: { bypassCache?: boolean }): void {
@@ -580,10 +619,7 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
     this.focusHistoryAbortController = controller;
     const serviceId = this.focusTargetServiceId;
     const hours = this.focusHours;
-    if (
-      this.focusHistory &&
-      (this.focusHistory.serviceId !== serviceId || this.focusHistory.hours !== hours)
-    ) {
+    if (this.isFocusHistoryStale(serviceId, hours)) {
       this.focusHistory = null;
     }
 
@@ -595,15 +631,11 @@ export class FocusDashboardComponent implements OnInit, OnChanges, OnDestroy {
         bypassCache: options?.bypassCache,
       })
       .then((history) => {
-        if (this.destroyed || seq !== this.focusHistoryRequestSeq || controller.signal.aborted) {
+        if (this.shouldAbortHistoryUpdate(seq, controller.signal)) {
           return;
         }
         this.ngZone.run(() => {
-          if (history && history.mode === 'live' && history.totalSamples > 0) {
-            this.focusHistory = history;
-          } else {
-            this.focusHistory = null;
-          }
+          this.focusHistory = isLiveHistoryPayload(history) ? history : null;
           this.cdr.detectChanges();
         });
       });
