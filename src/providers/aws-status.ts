@@ -86,54 +86,56 @@ export function decodeAwsEventsBuffer(
   return JSON.parse(normalized);
 }
 
+function extractRegionFromArn(arn?: string): string | null {
+  if (typeof arn !== 'string') {
+    return null;
+  }
+  // arn:aws:health:<region>:...
+  const candidate = arn.split(':')[3]?.trim().toLowerCase() ?? '';
+  if (!candidate || candidate === 'global') {
+    return null;
+  }
+  if (Object.prototype.hasOwnProperty.call(AWS_REGION_COORDS, candidate)) {
+    return candidate;
+  }
+  return /^[a-z]{2}-[a-z]+-\d+$/.test(candidate) ? candidate : null;
+}
+
+function extractRegionFromName(regionName?: string): string | null {
+  if (typeof regionName !== 'string') {
+    return null;
+  }
+  const lower = regionName.trim().toLowerCase();
+  return Object.keys(AWS_REGION_COORDS).find((key) => lower.includes(key)) ?? null;
+}
+
 function extractRegionCode(event: AwsHealthEvent): string | null {
-  if (typeof event.arn === 'string') {
-    const parts = event.arn.split(':');
-    // arn:aws:health:<region>:...
-    if (parts.length >= 4 && parts[3]) {
-      const candidate = parts[3].trim().toLowerCase();
-      if (candidate !== 'global' && Object.prototype.hasOwnProperty.call(AWS_REGION_COORDS, candidate)) {
-        return candidate;
-      }
-      if (/^[a-z]{2}-[a-z]+-\d+$/.test(candidate)) {
-        return candidate;
-      }
-    }
-  }
-  if (typeof event.region_name === 'string') {
-    const lower = event.region_name.trim().toLowerCase();
-    for (const key of Object.keys(AWS_REGION_COORDS)) {
-      if (lower === key || lower.includes(key)) {
-        return key;
-      }
-    }
-  }
-  return null;
+  return extractRegionFromArn(event.arn) ?? extractRegionFromName(event.region_name);
 }
 
 function mapAwsStatus(rawStatus: string | number | undefined): OutageStatus | null {
   const normalized = String(rawStatus ?? '').trim();
   if (normalized === '0') return null; // Resolved
-  if (normalized === '3') return 'down';
-  if (normalized === '2' || normalized === '1') return 'degraded';
-  return 'degraded';
+  return normalized === '3' ? 'down' : 'degraded';
+}
+
+function toEpochMs(value: number): number {
+  return value < 1e12 ? value * 1000 : value;
 }
 
 function parseAwsTimestamp(raw: number | string | undefined): number | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return raw < 1e12 ? raw * 1000 : raw;
+    return toEpochMs(raw);
   }
-  if (typeof raw === 'string' && raw.trim()) {
-    const asNum = Number(raw);
-    if (Number.isFinite(asNum)) {
-      return asNum < 1e12 ? asNum * 1000 : asNum;
-    }
-    const parsed = Date.parse(raw);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return null;
   }
-  return null;
+  const asNum = Number(raw);
+  if (Number.isFinite(asNum)) {
+    return toEpochMs(asNum);
+  }
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function createAnchorPoints(nowMs: number, latencyMs: number): OutageDto[] {
@@ -158,6 +160,127 @@ function createAnchorPoints(nowMs: number, latencyMs: number): OutageDto[] {
   });
 }
 
+function firstTrimmed(...values: Array<unknown>): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return '';
+}
+
+function resolveAwsCoords(
+  event: AwsHealthEvent,
+  regionCode: string | null,
+): { latitude: number; longitude: number; rangeKm: number; uncertaintyKm: number } {
+  const knownCoords = regionCode ? AWS_REGION_COORDS[regionCode] : undefined;
+  if (knownCoords) {
+    return {
+      latitude: knownCoords.latitude,
+      longitude: knownCoords.longitude,
+      rangeKm: 5,
+      uncertaintyKm: 25,
+    };
+  }
+  const geoHint = [event.region_name, event.summary].filter(Boolean).join(' ');
+  const located = geolocateFromText(geoHint, { jitter: false });
+  if (located) {
+    return {
+      latitude: located.latitude,
+      longitude: located.longitude,
+      rangeKm: 5,
+      uncertaintyKm: located.uncertaintyKm ?? 50,
+    };
+  }
+  return {
+    latitude: AWS_GLOBAL_COORDS.latitude,
+    longitude: AWS_GLOBAL_COORDS.longitude,
+    rangeKm: 25,
+    uncertaintyKm: AWS_GLOBAL_COORDS.uncertaintyKm,
+  };
+}
+
+function getLatestAwsLog(event: AwsHealthEvent): AwsEventLogEntry | undefined {
+  if (!Array.isArray(event.event_log) || event.event_log.length === 0) {
+    return undefined;
+  }
+  return event.event_log[event.event_log.length - 1];
+}
+
+function buildAwsEventDescription(
+  event: AwsHealthEvent,
+  latestLog: AwsEventLogEntry | undefined,
+  status: OutageStatus,
+): string {
+  const fallback = `Active AWS ${status === 'down' ? 'outage' : 'degradation'} reported.`;
+  return truncateText(firstTrimmed(latestLog?.message, latestLog?.summary, event.summary) || fallback, 280);
+}
+
+function buildAwsEventIdSeed(
+  event: AwsHealthEvent,
+  serviceName: string,
+  regionCode: string | null,
+  index: number,
+): string {
+  return (event.arn || `${serviceName}-${regionCode || 'global'}-${index}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 64);
+}
+
+interface BuildAwsEventParams {
+  event: AwsHealthEvent;
+  status: OutageStatus;
+  index: number;
+  safeNow: number;
+  safeLatency: number;
+}
+
+function buildAwsEventDto(params: BuildAwsEventParams): OutageDto {
+  const { event, status, index, safeNow, safeLatency } = params;
+  const serviceName = firstTrimmed(event.service_name, event.service) || 'AWS Service';
+  const regionCode = extractRegionCode(event);
+  const latestLog = getLatestAwsLog(event);
+  const idSeed = buildAwsEventIdSeed(event, serviceName, regionCode, index);
+  const coords = resolveAwsCoords(event, regionCode);
+  const jittered = applyDeterministicJitter(
+    coords.latitude,
+    coords.longitude,
+    coords.rangeKm,
+    `aws-${idSeed}`,
+  );
+  const regionLabel = regionCode || firstTrimmed(event.region_name) || 'Global';
+  return {
+    id: `aws-${idSeed}`,
+    title: `AWS ${serviceName} (${regionLabel})`,
+    description: buildAwsEventDescription(event, latestLog, status),
+    link: AWS_STATUS_PAGE_URL,
+    thumbnail: getThumbnailUrl('amazonaws', statusToColor(status)),
+    latencyMs: safeLatency,
+    latitude: jittered.latitude,
+    longitude: jittered.longitude,
+    uncertaintyKm: coords.uncertaintyKm,
+    platform: 'aws',
+    status,
+    service: 'amazonaws',
+    timestamp: parseAwsTimestamp(latestLog?.timestamp) ?? parseAwsTimestamp(event.date) ?? safeNow,
+  };
+}
+
+interface ParseAwsEventContext {
+  index: number;
+  safeNow: number;
+  safeLatency: number;
+}
+
+function parseSingleAwsEvent(raw: unknown, ctx: ParseAwsEventContext): OutageDto | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const event = raw as AwsHealthEvent;
+  const status = mapAwsStatus(event.status);
+  return status === null ? null : buildAwsEventDto({ event, status, ...ctx });
+}
+
 export function parseAwsEvents(
   events: unknown,
   nowMs: number = Date.now(),
@@ -169,88 +292,9 @@ export function parseAwsEvents(
 
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
   const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
-  const results: OutageDto[] = [];
+  const results = events
+    .map((raw, index) => parseSingleAwsEvent(raw, { index, safeNow, safeLatency }))
+    .filter((dto): dto is OutageDto => dto !== null);
 
-  for (let i = 0; i < events.length; i++) {
-    const raw = events[i];
-    if (!raw || typeof raw !== 'object') continue;
-    const event = raw as AwsHealthEvent;
-
-    const status = mapAwsStatus(event.status);
-    if (status === null) continue; // Skip resolved events
-
-    const color = statusToColor(status);
-    const serviceName =
-      (typeof event.service_name === 'string' && event.service_name.trim()) ||
-      (typeof event.service === 'string' && event.service.trim()) ||
-      'AWS Service';
-    const regionCode = extractRegionCode(event);
-    const knownCoords = regionCode ? AWS_REGION_COORDS[regionCode] : undefined;
-
-    const latestLog =
-      Array.isArray(event.event_log) && event.event_log.length > 0
-        ? event.event_log[event.event_log.length - 1]
-        : undefined;
-    const rawDesc =
-      (typeof latestLog?.message === 'string' && latestLog.message.trim()) ||
-      (typeof latestLog?.summary === 'string' && latestLog.summary.trim()) ||
-      (typeof event.summary === 'string' && event.summary.trim()) ||
-      `Active AWS ${status === 'down' ? 'outage' : 'degradation'} reported.`;
-    const description = truncateText(rawDesc, 280);
-
-    const timestamp =
-      parseAwsTimestamp(latestLog?.timestamp) ??
-      parseAwsTimestamp(event.date) ??
-      safeNow;
-
-    const idSeed = (event.arn || `${serviceName}-${regionCode || 'global'}-${i}`)
-      .replace(/[^a-zA-Z0-9_-]/g, '-')
-      .slice(0, 64);
-
-    let baseLat = AWS_GLOBAL_COORDS.latitude;
-    let baseLng = AWS_GLOBAL_COORDS.longitude;
-    let rangeKm = 25;
-    let uncertaintyKm = AWS_GLOBAL_COORDS.uncertaintyKm;
-
-    if (knownCoords) {
-      baseLat = knownCoords.latitude;
-      baseLng = knownCoords.longitude;
-      rangeKm = 5;
-      uncertaintyKm = 25;
-    } else {
-      const geoHint = [event.region_name, event.summary].filter(Boolean).join(' ');
-      const located = geolocateFromText(geoHint, { jitter: false });
-      if (located) {
-        baseLat = located.latitude;
-        baseLng = located.longitude;
-        rangeKm = 5;
-        uncertaintyKm = located.uncertaintyKm ?? 50;
-      }
-    }
-
-    const jittered = applyDeterministicJitter(baseLat, baseLng, rangeKm, `aws-${idSeed}`);
-    const regionLabel = regionCode || event.region_name?.trim() || 'Global';
-
-    results.push({
-      id: `aws-${idSeed}`,
-      title: `AWS ${serviceName} (${regionLabel})`,
-      description,
-      link: AWS_STATUS_PAGE_URL,
-      thumbnail: getThumbnailUrl('amazonaws', color),
-      latencyMs: safeLatency,
-      latitude: jittered.latitude,
-      longitude: jittered.longitude,
-      uncertaintyKm,
-      platform: 'aws',
-      status,
-      service: 'amazonaws',
-      timestamp,
-    });
-  }
-
-  if (results.length === 0) {
-    return createAnchorPoints(safeNow, safeLatency);
-  }
-
-  return results;
+  return results.length > 0 ? results : createAnchorPoints(safeNow, safeLatency);
 }

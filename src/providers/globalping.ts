@@ -122,6 +122,84 @@ export function mapProbeLocationToRegion(probe?: GlobalpingProbeResult['probe'])
   return null;
 }
 
+function toNonNegativeInt(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  return Math.max(0, Math.round(value));
+}
+
+function toPacketLoss(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  return Math.min(100, Math.max(0, Math.round(value * 10) / 10));
+}
+
+interface ParsedProbeValues {
+  rttMs: number | null;
+  packetLoss: number | null;
+  status: 'ok' | 'degraded' | 'failed';
+}
+
+function evaluatePingStatus(
+  rawStatus: string,
+  rttMs: number | null,
+  packetLoss: number | null,
+): 'ok' | 'degraded' | 'failed' {
+  if (rawStatus !== 'finished' || rttMs === null) {
+    return 'failed';
+  }
+  if (packetLoss !== null && packetLoss >= 100) {
+    return 'failed';
+  }
+  if ((packetLoss !== null && packetLoss >= 20) || rttMs >= 400) {
+    return 'degraded';
+  }
+  return 'ok';
+}
+
+function evaluateHttpStatus(
+  rawStatus: string,
+  rttMs: number | null,
+  statusCode: unknown,
+): 'ok' | 'degraded' | 'failed' {
+  if (rawStatus !== 'finished' || rttMs === null) {
+    return 'failed';
+  }
+  const code = typeof statusCode === 'number' ? statusCode : null;
+  if (code !== null && code >= 500) {
+    return 'failed';
+  }
+  if ((code !== null && code >= 400) || rttMs >= 1200) {
+    return 'degraded';
+  }
+  return 'ok';
+}
+
+function parsePingResult(result: GlobalpingProbeResult['result'], rawStatus: string): ParsedProbeValues {
+  const rttMs = toNonNegativeInt(result?.stats?.avg);
+  const packetLoss = toPacketLoss(result?.stats?.loss);
+  return {
+    rttMs,
+    packetLoss,
+    status: evaluatePingStatus(rawStatus, rttMs, packetLoss),
+  };
+}
+
+function parseHttpResult(result: GlobalpingProbeResult['result'], rawStatus: string): ParsedProbeValues {
+  const firstByte = result?.timings?.firstByte;
+  const timing = typeof firstByte === 'number' && Number.isFinite(firstByte)
+    ? firstByte
+    : result?.timings?.total;
+  const rttMs = toNonNegativeInt(timing);
+  return {
+    rttMs,
+    packetLoss: null,
+    status: evaluateHttpStatus(rawStatus, rttMs, result?.statusCode),
+  };
+}
+
 export function parseGlobalpingMeasurement(
   target: GlobalpingTarget,
   data: GlobalpingMeasurementResponse,
@@ -136,49 +214,18 @@ export function parseGlobalpingMeasurement(
       continue;
     }
 
-    const r = entry.result;
-    const rawStatus = (r?.status ?? '').toLowerCase();
-    let rttMs: number | null = null;
-    let packetLoss: number | null = null;
-    let status: 'ok' | 'degraded' | 'failed' = 'failed';
-
-    if (target.protocol === 'ping') {
-      const avg = r?.stats?.avg;
-      const loss = r?.stats?.loss;
-      rttMs = typeof avg === 'number' && Number.isFinite(avg) ? Math.max(0, Math.round(avg)) : null;
-      packetLoss =
-        typeof loss === 'number' && Number.isFinite(loss)
-          ? Math.min(100, Math.max(0, Math.round(loss * 10) / 10))
-          : null;
-      if (rawStatus === 'finished' && rttMs !== null && (packetLoss === null || packetLoss < 100)) {
-        status =
-          (packetLoss !== null && packetLoss >= 20) || rttMs >= 400 ? 'degraded' : 'ok';
-      }
-    } else {
-      const firstByte = r?.timings?.firstByte;
-      const total = r?.timings?.total;
-      const timing = typeof firstByte === 'number' && Number.isFinite(firstByte) ? firstByte : total;
-      rttMs = typeof timing === 'number' && Number.isFinite(timing) ? Math.max(0, Math.round(timing)) : null;
-      const code = r?.statusCode;
-      if (rawStatus === 'finished' && rttMs !== null) {
-        if (typeof code === 'number' && code >= 500) {
-          status = 'failed';
-        } else if ((typeof code === 'number' && code >= 400) || rttMs >= 1200) {
-          status = 'degraded';
-        } else {
-          status = 'ok';
-        }
-      }
-    }
+    const rawStatus = (entry.result?.status ?? '').toLowerCase();
+    const parsed =
+      target.protocol === 'ping'
+        ? parsePingResult(entry.result, rawStatus)
+        : parseHttpResult(entry.result, rawStatus);
 
     byRegion.set(region, {
       serviceId: target.serviceId,
       region,
       target: target.target,
       protocol: target.protocol,
-      rttMs,
-      packetLoss,
-      status,
+      ...parsed,
       measuredAt: nowMs,
     });
   }
@@ -186,20 +233,20 @@ export function parseGlobalpingMeasurement(
   return Array.from(byRegion.values());
 }
 
-export async function runGlobalpingMeasurement(
-  target: GlobalpingTarget,
-  options?: { apiToken?: string; nowMs?: number; pollDelayMs?: number },
-): Promise<RegionalProbeMetricDto[]> {
+function buildGlobalpingHeaders(apiToken?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  const token = options?.apiToken?.trim();
+  const token = apiToken?.trim();
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  return headers;
+}
 
-  const body: Record<string, unknown> = {
+function buildMeasurementBody(target: GlobalpingTarget): Record<string, unknown> {
+  return {
     type: target.protocol,
     target: target.target,
     locations: GLOBALPING_LOCATIONS.map((l) => ({ region: l.region })),
@@ -208,68 +255,83 @@ export async function runGlobalpingMeasurement(
         ? { packets: 3 }
         : { protocol: 'HTTPS', request: { method: 'HEAD', path: '/' } },
   };
+}
 
-  let created: GlobalpingMeasurementResponse;
+function isFinishedMeasurement(data: GlobalpingMeasurementResponse): boolean {
+  return data.status === 'finished' && Array.isArray(data.results);
+}
+
+async function fetchGlobalpingJson(
+  url: string,
+  init: RequestInit,
+  label: string,
+): Promise<GlobalpingMeasurementResponse | null> {
   try {
-    const res = await fetch(GLOBALPING_API_URL, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
+    const res = await fetch(url, {
+      ...init,
       signal: AbortSignal.timeout(GLOBALPING_TIMEOUT_MS),
     });
     if (res.status === 429) {
-      console.warn(`Globalping rate-limited (HTTP 429) for ${target.target}; skipping cycle.`);
-      return [];
+      console.warn(`Globalping rate-limited (HTTP 429) for ${label}; skipping cycle.`);
+      return null;
     }
     if (!res.ok) {
-      console.warn(`Globalping returned HTTP ${res.status} for ${target.target}.`);
-      return [];
+      console.warn(`Globalping returned HTTP ${res.status} for ${label}.`);
+      return null;
     }
-    created = (await res.json()) as GlobalpingMeasurementResponse;
+    return (await res.json()) as GlobalpingMeasurementResponse;
   } catch (err) {
-    console.warn(`Globalping measurement request failed for ${target.target}:`, err);
+    console.warn(`Globalping request failed for ${label}:`, err);
+    return null;
+  }
+}
+
+async function pollMeasurementUntilFinished(
+  measurementId: string,
+  headers: Record<string, string>,
+  pollDelayMs: number,
+): Promise<GlobalpingMeasurementResponse | null> {
+  const pollUrl = `${GLOBALPING_API_URL}/${encodeURIComponent(measurementId)}`;
+  for (let attempt = 0; attempt < GLOBALPING_MAX_POLL_ATTEMPTS; attempt++) {
+    if (pollDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, pollDelayMs));
+    }
+    const polled = await fetchGlobalpingJson(pollUrl, { method: 'GET', headers }, measurementId);
+    if (!polled) {
+      return null;
+    }
+    if (isFinishedMeasurement(polled)) {
+      return polled;
+    }
+  }
+  return null;
+}
+
+export async function runGlobalpingMeasurement(
+  target: GlobalpingTarget,
+  options?: { apiToken?: string; nowMs?: number; pollDelayMs?: number },
+): Promise<RegionalProbeMetricDto[]> {
+  const headers = buildGlobalpingHeaders(options?.apiToken);
+  const created = await fetchGlobalpingJson(
+    GLOBALPING_API_URL,
+    { method: 'POST', headers, body: JSON.stringify(buildMeasurementBody(target)) },
+    target.target,
+  );
+  if (!created) {
     return [];
   }
 
   const nowMs = options?.nowMs ?? Date.now();
-  if (created.status === 'finished' && Array.isArray(created.results)) {
+  if (isFinishedMeasurement(created)) {
     return parseGlobalpingMeasurement(target, created, nowMs);
   }
-
   if (!created.id) {
     return [];
   }
 
   const pollDelay = options?.pollDelayMs ?? GLOBALPING_POLL_DELAY_MS;
-  for (let attempt = 0; attempt < GLOBALPING_MAX_POLL_ATTEMPTS; attempt++) {
-    if (pollDelay > 0) {
-      await new Promise((resolve) => setTimeout(resolve, pollDelay));
-    }
-    try {
-      const pollRes = await fetch(`${GLOBALPING_API_URL}/${encodeURIComponent(created.id)}`, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(GLOBALPING_TIMEOUT_MS),
-      });
-      if (pollRes.status === 429) {
-        console.warn(`Globalping poll rate-limited (HTTP 429) for ${created.id}.`);
-        return [];
-      }
-      if (!pollRes.ok) {
-        console.warn(`Globalping poll returned HTTP ${pollRes.status} for ${created.id}.`);
-        return [];
-      }
-      const polled = (await pollRes.json()) as GlobalpingMeasurementResponse;
-      if (polled.status === 'finished' && Array.isArray(polled.results)) {
-        return parseGlobalpingMeasurement(target, polled, nowMs);
-      }
-    } catch (err) {
-      console.warn(`Globalping poll failed for ${created.id}:`, err);
-      return [];
-    }
-  }
-
-  return [];
+  const polled = await pollMeasurementUntilFinished(created.id, headers, pollDelay);
+  return polled ? parseGlobalpingMeasurement(target, polled, nowMs) : [];
 }
 
 export async function runScheduledGlobalpingBatch(

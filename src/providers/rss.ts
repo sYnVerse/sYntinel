@@ -24,6 +24,15 @@ const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ',
 };
 
+function isValidCodePoint(code: number): boolean {
+  return Number.isFinite(code) && code >= 0 && code <= 0x10ffff;
+}
+
+function decodeNumericEntity(digits: string, radix: number, fallback: string): string {
+  const code = Number.parseInt(digits, radix);
+  return isValidCodePoint(code) ? String.fromCodePoint(code) : fallback;
+}
+
 export function decodeXmlEntities(input: string): string {
   if (!input) return '';
   return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (match, entity: string) => {
@@ -32,16 +41,10 @@ export function decodeXmlEntities(input: string): string {
       return NAMED_ENTITIES[lower];
     }
     if (lower.startsWith('#x')) {
-      const code = Number.parseInt(lower.slice(2), 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
+      return decodeNumericEntity(lower.slice(2), 16, match);
     }
     if (lower.startsWith('#')) {
-      const code = Number.parseInt(lower.slice(1), 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
+      return decodeNumericEntity(lower.slice(1), 10, match);
     }
     return match;
   });
@@ -64,31 +67,73 @@ const BLOCK_CLOSING_TAGS = new Set([
   'h6',
 ]);
 
-function parseTagInfo(rawTag: string): { isClosing: boolean; name: string } {
-  let start = 0;
-  while (start < rawTag.length && rawTag.charCodeAt(start) <= 32) {
-    start++;
+function skipWhitespace(text: string, index: number): number {
+  let i = index;
+  while (i < text.length && text.charCodeAt(i) <= 32) {
+    i++;
   }
-  let isClosing = false;
-  if (rawTag[start] === '/') {
-    isClosing = true;
-    start++;
-    while (start < rawTag.length && rawTag.charCodeAt(start) <= 32) {
-      start++;
-    }
+  return i;
+}
+
+function isTagNameTerminator(text: string, index: number): boolean {
+  const ch = text[index];
+  return text.charCodeAt(index) <= 32 || ch === '/' || ch === '>';
+}
+
+function parseTagInfo(rawTag: string): { isClosing: boolean; name: string } {
+  let start = skipWhitespace(rawTag, 0);
+  const isClosing = rawTag[start] === '/';
+  if (isClosing) {
+    start = skipWhitespace(rawTag, start + 1);
   }
   let end = start;
-  while (end < rawTag.length) {
-    const ch = rawTag[end];
-    if (rawTag.charCodeAt(end) <= 32 || ch === '/' || ch === '>') {
-      break;
-    }
+  while (end < rawTag.length && !isTagNameTerminator(rawTag, end)) {
     end++;
   }
   return {
     isClosing,
     name: rawTag.slice(start, end).toLowerCase(),
   };
+}
+
+interface HtmlStripState {
+  out: string;
+  inTag: boolean;
+  tagBuffer: string;
+  skipTag: 'script' | 'style' | null;
+}
+
+function isRawTextTag(name: string): name is 'script' | 'style' {
+  return name === 'script' || name === 'style';
+}
+
+function shouldEmitSpaceForTag(tag: { isClosing: boolean; name: string }): boolean {
+  return tag.name === 'br' || (tag.isClosing && BLOCK_CLOSING_TAGS.has(tag.name));
+}
+
+function handleTagClose(state: HtmlStripState): void {
+  const tag = parseTagInfo(state.tagBuffer);
+  if (state.skipTag !== null) {
+    if (tag.isClosing && tag.name === state.skipTag) {
+      state.skipTag = null;
+      state.out += ' ';
+    }
+  } else if (!tag.isClosing && isRawTextTag(tag.name)) {
+    state.skipTag = tag.name;
+  } else if (shouldEmitSpaceForTag(tag)) {
+    state.out += ' ';
+  }
+  state.inTag = false;
+  state.tagBuffer = '';
+}
+
+function consumeCharInTag(state: HtmlStripState, ch: string): void {
+  if (ch === '>') {
+    handleTagClose(state);
+    return;
+  }
+  // Restart buffering on nested '<' so malformed markup cannot smuggle tags
+  state.tagBuffer = ch === '<' ? '' : state.tagBuffer + ch;
 }
 
 /**
@@ -99,50 +144,22 @@ function parseTagInfo(rawTag: string): { isClosing: boolean; name: string } {
 export function stripHtmlTags(input: string): string {
   if (!input) return '';
 
-  let out = '';
-  let inTag = false;
-  let tagBuffer = '';
-  let skipTag: 'script' | 'style' | null = null;
-
+  const state: HtmlStripState = { out: '', inTag: false, tagBuffer: '', skipTag: null };
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
-
-    if (inTag) {
-      if (ch === '>') {
-        const { isClosing, name } = parseTagInfo(tagBuffer);
-        if (skipTag !== null) {
-          if (isClosing && name === skipTag) {
-            skipTag = null;
-            out += ' ';
-          }
-        } else if (!isClosing && (name === 'script' || name === 'style')) {
-          skipTag = name;
-        } else if (name === 'br' || (isClosing && BLOCK_CLOSING_TAGS.has(name))) {
-          out += ' ';
-        }
-        inTag = false;
-        tagBuffer = '';
-      } else if (ch === '<') {
-        // Restart buffering on nested '<' so malformed markup cannot smuggle tags
-        tagBuffer = '';
-      } else {
-        tagBuffer += ch;
-      }
+    if (state.inTag) {
+      consumeCharInTag(state, ch);
       continue;
     }
-
     if (ch === '<') {
-      inTag = true;
-      tagBuffer = '';
-      continue;
-    }
-
-    if (skipTag === null) {
-      out += ch;
+      state.inTag = true;
+      state.tagBuffer = '';
+    } else if (state.skipTag === null) {
+      state.out += ch;
     }
   }
 
-  return out.replace(/\s+/g, ' ').trim();
+  return state.out.replace(/\s+/g, ' ').trim();
 }
 
 function extractRawTagValues(xml: string, tagName: string): string[] {

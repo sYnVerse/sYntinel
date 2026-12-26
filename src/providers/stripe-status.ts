@@ -23,15 +23,71 @@ export interface StripeStatusPayload {
   statuses?: Record<string, string>;
 }
 
+const STRIPE_DOWN_STATUSES = new Set(['down', 'major', 'outage']);
+const STRIPE_DEGRADED_STATUSES = new Set(['degraded', 'minor', 'warn']);
+
 function mapStripeStatus(raw?: string): OutageStatus {
   const normalized = (raw ?? '').trim().toLowerCase();
-  if (normalized === 'down' || normalized === 'major' || normalized === 'outage') {
+  if (STRIPE_DOWN_STATUSES.has(normalized)) {
     return 'down';
   }
-  if (normalized === 'degraded' || normalized === 'minor' || normalized === 'warn') {
-    return 'degraded';
+  return STRIPE_DEGRADED_STATUSES.has(normalized) ? 'degraded' : 'up';
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function escalateStatus(current: OutageStatus, next: OutageStatus): OutageStatus {
+  if (next === 'down' || current === 'down') return 'down';
+  return next === 'degraded' || current === 'degraded' ? 'degraded' : 'up';
+}
+
+function collectComponentImpacts(
+  baseStatus: OutageStatus,
+  statuses: unknown,
+): { status: OutageStatus; impactedComponents: string[] } {
+  let status = baseStatus;
+  const impactedComponents: string[] = [];
+  if (!isPlainObject(statuses)) {
+    return { status, impactedComponents };
   }
-  return 'up';
+  for (const [component, compStatus] of Object.entries(statuses)) {
+    const mapped = mapStripeStatus(typeof compStatus === 'string' ? compStatus : undefined);
+    if (mapped === 'up') continue;
+    impactedComponents.push(component);
+    status = escalateStatus(status, mapped);
+  }
+  return { status, impactedComponents };
+}
+
+function buildStripeDescription(
+  status: OutageStatus,
+  rawMessage: string,
+  impactedComponents: string[],
+): string {
+  if (status === 'up') {
+    return truncateText(rawMessage || 'All Stripe services are operating normally.', 280);
+  }
+  const parts: string[] = [];
+  if (impactedComponents.length > 0) {
+    parts.push(`Impacted: ${impactedComponents.join(', ')}.`);
+  }
+  if (rawMessage) {
+    parts.push(rawMessage);
+  }
+  const fallback = `Stripe reported status: ${status.toUpperCase()}.`;
+  return truncateText(parts.length > 0 ? parts.join(' ') : fallback, 280);
+}
+
+function parseStripeTimestamp(time: StripeStatusPayload['time'], fallbackMs: number): number {
+  let timestamp = NaN;
+  if (typeof time === 'number' && Number.isFinite(time)) {
+    timestamp = time < 1e12 ? time * 1000 : time;
+  } else if (typeof time === 'string' && time.trim()) {
+    timestamp = Date.parse(time);
+  }
+  return Number.isFinite(timestamp) ? timestamp : fallbackMs;
 }
 
 export function parseStripeStatus(
@@ -39,71 +95,32 @@ export function parseStripeStatus(
   nowMs: number = Date.now(),
   latencyMs = 0,
 ): OutageDto[] {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+  if (!isPlainObject(payload)) {
     return [];
   }
 
   const data = payload as StripeStatusPayload;
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
   const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
-
-  let status = mapStripeStatus(data.largestatus);
-  const impactedComponents: string[] = [];
-
-  if (data.statuses && typeof data.statuses === 'object' && !Array.isArray(data.statuses)) {
-    for (const [component, compStatus] of Object.entries(data.statuses)) {
-      const mapped = mapStripeStatus(compStatus);
-      if (mapped !== 'up') {
-        impactedComponents.push(component);
-        if (mapped === 'down') {
-          status = 'down';
-        } else if (status === 'up') {
-          status = 'degraded';
-        }
-      }
-    }
-  }
-
-  let description: string;
+  const { status, impactedComponents } = collectComponentImpacts(
+    mapStripeStatus(data.largestatus),
+    data.statuses,
+  );
   const rawMessage = typeof data.message === 'string' ? data.message.trim() : '';
-  if (status === 'up') {
-    description = truncateText(rawMessage || 'All Stripe services are operating normally.', 280);
-  } else {
-    const parts: string[] = [];
-    if (impactedComponents.length > 0) {
-      parts.push(`Impacted: ${impactedComponents.join(', ')}.`);
-    }
-    if (rawMessage) {
-      parts.push(rawMessage);
-    }
-    description = truncateText(
-      parts.length > 0 ? parts.join(' ') : `Stripe reported status: ${status.toUpperCase()}.`,
-      280,
-    );
-  }
-
-  let timestamp = NaN;
-  if (typeof data.time === 'number' && Number.isFinite(data.time)) {
-    timestamp = data.time < 1e12 ? data.time * 1000 : data.time;
-  } else if (typeof data.time === 'string' && data.time.trim()) {
-    timestamp = Date.parse(data.time);
-  }
-
   const jittered = applyDeterministicJitter(
     STRIPE_HQ_COORDS.latitude,
     STRIPE_HQ_COORDS.longitude,
     5,
     'stripe-status',
   );
-  const color = statusToColor(status);
 
   return [
     {
       id: 'stripe-status',
       title: 'Stripe',
-      description,
+      description: buildStripeDescription(status, rawMessage, impactedComponents),
       link: STRIPE_STATUS_PAGE_URL,
-      thumbnail: getThumbnailUrl('stripe', color),
+      thumbnail: getThumbnailUrl('stripe', statusToColor(status)),
       latencyMs: safeLatency,
       latitude: jittered.latitude,
       longitude: jittered.longitude,
@@ -111,7 +128,7 @@ export function parseStripeStatus(
       platform: 'stripe',
       status,
       service: 'stripe',
-      timestamp: Number.isFinite(timestamp) ? timestamp : safeNow,
+      timestamp: parseStripeTimestamp(data.time, safeNow),
     },
   ];
 }

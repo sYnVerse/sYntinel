@@ -48,6 +48,44 @@ describe('FocusDashboardComponent', () => {
     fixture.destroy();
   });
 
+  async function flushMicrotasks(): Promise<void> {
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+  }
+
+  function makeLiveTelemetryHistory(baseMs: number, serviceId: string | null, hours: number) {
+    return {
+      mode: 'live' as const,
+      provider: 'public-feeds',
+      serviceId,
+      hours,
+      generatedAt: baseMs,
+      uptimePercent: 92.5,
+      totalSamples: 40,
+      buckets: [
+        { startMs: baseMs - 3600_000, endMs: baseMs - 1800_000, status: 'up' as const, avgLatencyMs: 60, maxLatencyMs: 80, sampleCount: 10, upCount: 10 },
+        { startMs: baseMs - 1800_000, endMs: baseMs, status: 'down' as const, avgLatencyMs: 1200, maxLatencyMs: 4200, sampleCount: 10, upCount: 7 },
+      ],
+      latencySeries: [
+        { timestamp: baseMs - 600_000, latencyMs: 100, status: 'up' as const },
+        { timestamp: baseMs - 300_000, latencyMs: 900, status: 'degraded' as const },
+        { timestamp: baseMs, latencyMs: 4200, status: 'down' as const },
+      ],
+      transitions:
+        hours === 168
+          ? []
+          : [
+              { id: 1, serviceId: 'svc-down', serviceName: 'AWS us-east-1', provider: 'public-feeds', previousStatus: 'up' as const, nextStatus: 'down' as const, latencyMs: 4200, summary: 'AWS regional outage.', transitionedAt: baseMs },
+              { id: 2, serviceId: 'svc-deg', serviceName: 'Slack', provider: 'public-feeds', previousStatus: 'up' as const, nextStatus: 'degraded' as const, latencyMs: 900, summary: 'Slack elevated latency.', transitionedAt: baseMs - 120_000 },
+            ],
+    };
+  }
+
+  function expectText(el: HTMLElement, selector: string, expected: string): void {
+    expect(el.querySelector(selector)?.textContent?.trim()).toBe(expected);
+  }
+
   it('renders Focus mode dashboard metrics with and without a selected outage (and no fake probe dots)', () => {
     component.apiMode = 'simulated';
     component.selectedOutage = null;
@@ -56,139 +94,67 @@ describe('FocusDashboardComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.focus-stream-layer__cover')?.getAttribute('aria-hidden')).toBeNull();
     expect(el.querySelector('.focus-dashboard')?.getAttribute('role')).toBe('region');
-    expect(el.querySelector('.focus-dashboard')?.getAttribute('aria-label')).toBe(
-      'Focus mode NOC dashboard',
-    );
-    expect(el.querySelector('.focus-dashboard-title')?.textContent?.trim()).toBe('Global Network Systems');
-    expect(el.querySelector('.focus-dashboard-status-tag')?.textContent?.trim()).toBe('ALL OPERATIONAL');
-    expect(el.querySelector('.metric-value')?.textContent?.trim()).toBe('48 ms');
+    expect(el.querySelector('.focus-dashboard')?.getAttribute('aria-label')).toBe('Focus mode NOC dashboard');
+    expectText(el, '.focus-dashboard-title', 'Global Network Systems');
+    expectText(el, '.focus-dashboard-status-tag', 'ALL OPERATIONAL');
+    expectText(el, '.metric-value', '48 ms');
     expect(el.querySelectorAll('.node-dot').length).toBe(0);
     expect(el.textContent).not.toContain('Active Probe Nodes');
 
     component.selectedOutage = makeOutage({
-      title: 'Cloudflare (FRA)',
-      status: 'down',
-      latencyMs: 6230,
-      platform: 'simulated',
-      description: 'Carrier signal lost.',
+      title: 'Cloudflare (FRA)', status: 'down', latencyMs: 6230,
+      platform: 'simulated', description: 'Carrier signal lost.',
     });
     fixture.detectChanges();
 
-    expect(el.querySelector('.focus-dashboard-title')?.textContent?.trim()).toBe('Cloudflare (FRA)');
-    expect(el.querySelector('.focus-dashboard-status-tag')?.textContent?.trim()).toBe('DOWN');
-    expect(el.querySelector('.metric-value')?.textContent?.trim()).toBe('6,230 ms');
-    expect(el.querySelector('.log-msg')?.textContent?.trim()).toBe('Carrier signal lost.');
-    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
-      'SIMULATED HISTORY',
-    );
+    expectText(el, '.focus-dashboard-title', 'Cloudflare (FRA)');
+    expectText(el, '.focus-dashboard-status-tag', 'DOWN');
+    expectText(el, '.metric-value', '6,230 ms');
+    expectText(el, '.log-msg', 'Carrier signal lost.');
+    expectText(el, '.focus-history-mode-badge', 'SIMULATED HISTORY');
   });
 
-  it('switches timeframe pills, toggles scope, renders SLA & Fleet telemetry, filters transitions, and shows D1 heartbeats when empty', async () => {
+  function setupTelemetryFixture() {
     const historyService = TestBed.inject(HistoryService);
     historyService.clearCache();
     const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
-
     const outages = [
       makeOutage({ id: 'svc-up', title: 'GitHub', status: 'up', latencyMs: 60 }),
       makeOutage({ id: 'svc-deg', title: 'Slack', status: 'degraded', latencyMs: 900 }),
       makeOutage({ id: 'svc-down', title: 'AWS us-east-1', status: 'down', latencyMs: 4200 }),
     ];
-
     const fetchSpy = vi
       .spyOn(historyService, 'fetchHistory')
-      .mockImplementation(async (opts) => ({
-        mode: 'live',
-        provider: 'public-feeds',
-        serviceId: opts?.serviceId ?? null,
-        hours: opts?.hours ?? 24,
-        generatedAt: baseMs,
-        uptimePercent: 92.5,
-        totalSamples: 40,
-        buckets: [
-          {
-            startMs: baseMs - 3600_000,
-            endMs: baseMs - 1800_000,
-            status: 'up',
-            avgLatencyMs: 60,
-            maxLatencyMs: 80,
-            sampleCount: 10,
-            upCount: 10,
-          },
-          {
-            startMs: baseMs - 1800_000,
-            endMs: baseMs,
-            status: 'down',
-            avgLatencyMs: 1200,
-            maxLatencyMs: 4200,
-            sampleCount: 10,
-            upCount: 7,
-          },
-        ],
-        latencySeries: [
-          { timestamp: baseMs - 600_000, latencyMs: 100, status: 'up' },
-          { timestamp: baseMs - 300_000, latencyMs: 900, status: 'degraded' },
-          { timestamp: baseMs, latencyMs: 4200, status: 'down' },
-        ],
-        transitions:
-          opts?.hours === 168
-            ? []
-            : [
-                {
-                  id: 1,
-                  serviceId: 'svc-down',
-                  serviceName: 'AWS us-east-1',
-                  provider: 'public-feeds',
-                  previousStatus: 'up',
-                  nextStatus: 'down',
-                  latencyMs: 4200,
-                  summary: 'AWS regional outage.',
-                  transitionedAt: baseMs,
-                },
-                {
-                  id: 2,
-                  serviceId: 'svc-deg',
-                  serviceName: 'Slack',
-                  provider: 'public-feeds',
-                  previousStatus: 'up',
-                  nextStatus: 'degraded',
-                  latencyMs: 900,
-                  summary: 'Slack elevated latency.',
-                  transitionedAt: baseMs - 120_000,
-                },
-              ],
-      }));
-
+      .mockImplementation(async (opts) =>
+        makeLiveTelemetryHistory(baseMs, opts?.serviceId ?? null, opts?.hours ?? 24),
+      );
     component.selectedOutage = outages[2];
     component.allOutages = outages;
     component.apiMode = 'live';
     component.currentSimulation = 'none';
     fixture.detectChanges();
-    await Promise.resolve();
-    await Promise.resolve();
-    fixture.detectChanges();
+    return { outages, fetchSpy };
+  }
+
+  it('renders SLA & Fleet telemetry and filters transitions by severity', async () => {
+    const { fetchSpy } = setupTelemetryFixture();
+    await flushMicrotasks();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(fetchSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ serviceId: 'svc-down', hours: 24 }),
-    );
-    expect(el.querySelector('[data-testid="focus-sla-uptime"]')?.textContent?.trim()).toBe('92.5%');
-    expect(el.querySelector('[data-testid="focus-sla-samples"]')?.textContent?.trim()).toBe('40');
-    expect(el.querySelector('[data-testid="focus-sla-avg"]')?.textContent?.trim()).toBe('1,733 ms');
-    expect(el.querySelector('[data-testid="focus-sla-peak"]')?.textContent?.trim()).toBe('4,200 ms');
-    expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain('Up 1');
-    expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain('Degraded 1');
-    expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain('Down 1');
+    expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ serviceId: 'svc-down', hours: 24 }));
+    expectText(el, '[data-testid="focus-sla-uptime"]', '92.5%');
+    expectText(el, '[data-testid="focus-sla-samples"]', '40');
+    expectText(el, '[data-testid="focus-sla-avg"]', '1,733 ms');
+    expectText(el, '[data-testid="focus-sla-peak"]', '4,200 ms');
+    const fleetText = el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent ?? '';
+    expect(fleetText).toContain('Up 1');
+    expect(fleetText).toContain('Degraded 1');
+    expect(fleetText).toContain('Down 1');
     expect(el.querySelectorAll('.focus-uptime-cell').length).toBe(2);
 
-    // Service switcher sorts down -> degraded -> up
     const pills = Array.from(el.querySelectorAll('.focus-service-pill')) as HTMLButtonElement[];
-    expect(pills.map((p) => p.getAttribute('data-service-id'))).toEqual([
-      'svc-down',
-      'svc-deg',
-      'svc-up',
-    ]);
+    expect(pills.map((p) => p.getAttribute('data-service-id'))).toEqual(['svc-down', 'svc-deg', 'svc-up']);
 
-    // Filter transitions by severity
     expect(el.querySelectorAll('.focus-transition-row').length).toBe(2);
     (el.querySelector('[data-severity-filter="down"]') as HTMLButtonElement).click();
     fixture.detectChanges();
@@ -199,54 +165,36 @@ describe('FocusDashboardComponent', () => {
     fixture.detectChanges();
     expect(el.querySelectorAll('.focus-transition-row').length).toBe(1);
     expect(el.querySelector('.focus-transition-row')?.textContent).toContain('Slack elevated latency.');
+  });
 
-    (el.querySelector('[data-severity-filter="all"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+  it('toggles Global Fleet scope, switches timeframes, and shows D1 heartbeats when empty', async () => {
+    const { outages, fetchSpy } = setupTelemetryFixture();
+    await flushMicrotasks();
 
-    // Toggle Global Fleet scope
+    const el = fixture.nativeElement as HTMLElement;
     (el.querySelector('[data-scope="fleet"]') as HTMLButtonElement).click();
     fixture.detectChanges();
-    await Promise.resolve();
-    await Promise.resolve();
-    fixture.detectChanges();
-    expect(fetchSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({ serviceId: null, hours: 24 }),
-    );
-    expect(el.querySelector('.focus-dashboard-title')?.textContent?.trim()).toBe(
-      'Global Network Systems',
-    );
+    await flushMicrotasks();
+    expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: null, hours: 24 }));
+    expectText(el, '.focus-dashboard-title', 'Global Network Systems');
 
-    // Clicking a transition row in Global Fleet mode jumps to that service
     const serviceSelectedSpy = vi.spyOn(component.serviceSelected, 'emit');
     const clickableRows = el.querySelectorAll('.focus-transition-row--clickable');
     expect(clickableRows.length).toBe(2);
     (clickableRows[0] as HTMLButtonElement).click();
     expect(serviceSelectedSpy).toHaveBeenCalledWith(outages[2]);
 
-    // Switch back to fleet and test timeframes
     component.setFocusScope('fleet');
     fixture.detectChanges();
-    for (const [label, expectedHours] of [
-      ['1h', 1],
-      ['6h', 6],
-      ['7d', 168],
-    ] as const) {
+    for (const [label, expectedHours] of [['1h', 1], ['6h', 6], ['7d', 168]] as const) {
       (el.querySelector(`[data-timeframe="${label}"]`) as HTMLButtonElement).click();
       fixture.detectChanges();
-      await Promise.resolve();
-      await Promise.resolve();
-      fixture.detectChanges();
-      expect(fetchSpy).toHaveBeenLastCalledWith(
-        expect.objectContaining({ serviceId: null, hours: expectedHours }),
-      );
+      await flushMicrotasks();
+      expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: null, hours: expectedHours }));
     }
 
-    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
-      'LIVE 7D HISTORY',
-    );
-    expect(el.querySelector('.focus-no-incidents-badge')?.textContent?.trim()).toBe(
-      'No outages recorded in this window',
-    );
+    expectText(el, '.focus-history-mode-badge', 'LIVE 7D HISTORY');
+    expectText(el, '.focus-no-incidents-badge', 'No outages recorded in this window');
     expect(el.querySelectorAll('.focus-heartbeat-line').length).toBe(3);
   });
 
@@ -279,22 +227,15 @@ describe('FocusDashboardComponent', () => {
 
     let resolveSecond!: (value: Awaited<ReturnType<HistoryService['fetchHistory']>>) => void;
     const secondPromise = new Promise<Awaited<ReturnType<HistoryService['fetchHistory']>>>(
-      (resolve) => {
-        resolveSecond = resolve;
-      },
+      (resolve) => { resolveSecond = resolve; },
     );
 
     const github = makeOutage({ id: 'simulated-github', title: 'GitHub', status: 'up' });
     const slack = makeOutage({ id: 'statuspage-slack', title: 'Slack', status: 'down' });
-
     const fetchSpy = vi
       .spyOn(historyService, 'fetchHistory')
       .mockResolvedValueOnce({
-        mode: 'live',
-        provider: 'public-feeds',
-        serviceId: 'simulated-github',
-        hours: 24,
-        generatedAt: baseMs,
+        ...makeLiveTelemetryHistory(baseMs, 'simulated-github', 24),
         uptimePercent: 98.0,
         totalSamples: 20,
         buckets: [],
@@ -303,17 +244,7 @@ describe('FocusDashboardComponent', () => {
           { timestamp: baseMs, latencyMs: 90, status: 'up' },
         ],
         transitions: [
-          {
-            id: 1,
-            serviceId: 'simulated-github',
-            serviceName: 'GitHub',
-            provider: 'public-feeds',
-            previousStatus: 'degraded',
-            nextStatus: 'up',
-            latencyMs: 90,
-            summary: 'GitHub recovered.',
-            transitionedAt: baseMs,
-          },
+          { id: 1, serviceId: 'simulated-github', serviceName: 'GitHub', provider: 'public-feeds', previousStatus: 'degraded', nextStatus: 'up', latencyMs: 90, summary: 'GitHub recovered.', transitionedAt: baseMs },
         ],
       })
       .mockImplementationOnce(() => secondPromise);
@@ -323,62 +254,33 @@ describe('FocusDashboardComponent', () => {
     component.selectedOutage = github;
     component.allOutages = [slack, github];
     fixture.detectChanges();
-
-    await Promise.resolve();
-    await Promise.resolve();
-    fixture.detectChanges();
+    await flushMicrotasks();
 
     expect(component.hasFocusLiveHistory).toBe(true);
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelectorAll('.bar-sim').length).toBe(2);
     expect(el.querySelector('.log-msg')?.textContent).toContain('GitHub recovered.');
 
-    // Switch service via input change
     component.selectedOutage = slack;
-    component.ngOnChanges({
-      selectedOutage: new SimpleChange(github, slack, false),
-    });
+    component.ngOnChanges({ selectedOutage: new SimpleChange(github, slack, false) });
     fixture.detectChanges();
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(component.hasFocusLiveHistory).toBe(false);
     expect(component.focusHistory).toBeNull();
-    expect(el.querySelector('.focus-history-mode-badge')?.textContent?.trim()).toBe(
-      'SIMULATED HISTORY',
-    );
+    expectText(el, '.focus-history-mode-badge', 'SIMULATED HISTORY');
     expect(el.querySelectorAll('.bar-sim').length).toBe(15);
 
     resolveSecond({
-      mode: 'live',
-      provider: 'public-feeds',
-      serviceId: 'statuspage-slack',
-      hours: 24,
-      generatedAt: baseMs,
+      ...makeLiveTelemetryHistory(baseMs, 'statuspage-slack', 24),
       uptimePercent: 80.0,
       totalSamples: 10,
       buckets: [],
-      latencySeries: [
-        { timestamp: baseMs - 600_000, latencyMs: 1000, status: 'degraded' },
-        { timestamp: baseMs - 300_000, latencyMs: 2500, status: 'down' },
-        { timestamp: baseMs, latencyMs: 4000, status: 'down' },
-      ],
       transitions: [
-        {
-          id: 2,
-          serviceId: 'statuspage-slack',
-          serviceName: 'Slack',
-          provider: 'public-feeds',
-          previousStatus: 'degraded',
-          nextStatus: 'down',
-          latencyMs: 4000,
-          summary: 'Slack outage confirmed.',
-          transitionedAt: baseMs,
-        },
+        { id: 2, serviceId: 'statuspage-slack', serviceName: 'Slack', provider: 'public-feeds', previousStatus: 'degraded', nextStatus: 'down', latencyMs: 4000, summary: 'Slack outage confirmed.', transitionedAt: baseMs },
       ],
     });
-    await Promise.resolve();
-    await Promise.resolve();
-    fixture.detectChanges();
+    await flushMicrotasks();
 
     expect(component.hasFocusLiveHistory).toBe(true);
     expect(el.querySelectorAll('.bar-sim').length).toBe(3);

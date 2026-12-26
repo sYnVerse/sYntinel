@@ -150,49 +150,63 @@ export function detectTransitionsFromStatuses(
   return events;
 }
 
+interface AlertFilterOptions {
+  allowlist: Set<string>;
+  cooldownMs: number;
+  nowMs: number;
+}
+
+function isRecoveryAlertable(state: AlertStateEntry | undefined): boolean {
+  return Boolean(state && (state.status === 'down' || state.status === 'degraded'));
+}
+
+function isWithinCooldown(
+  event: AlertTransitionEvent,
+  state: AlertStateEntry,
+  options: AlertFilterOptions,
+): boolean {
+  if (options.nowMs - state.alertedAt >= options.cooldownMs) {
+    return false;
+  }
+  return STATUS_SEVERITY[event.nextStatus] <= STATUS_SEVERITY[state.status];
+}
+
+function shouldSendAlert(
+  event: AlertTransitionEvent,
+  state: AlertStateEntry | undefined,
+  options: AlertFilterOptions,
+): boolean {
+  if (!isServiceAllowed(event, options.allowlist)) {
+    return false;
+  }
+  // Recovery alert: only send if we previously alerted on a degraded/down state.
+  if (event.nextStatus === 'up') {
+    return isRecoveryAlertable(state);
+  }
+  if (!state) {
+    return true;
+  }
+  // Deduplicate identical consecutive alerted status and suppress non-escalating flapping.
+  if (state.status === event.nextStatus) {
+    return false;
+  }
+  return !isWithinCooldown(event, state, options);
+}
+
 export function filterAlertableTransitions(
   events: AlertTransitionEvent[],
   alertStates: Map<string, AlertStateEntry>,
-  options: { allowlist: Set<string>; cooldownMs: number; nowMs: number },
+  options: AlertFilterOptions,
 ): { toSend: AlertTransitionEvent[]; suppressed: number } {
   const toSend: AlertTransitionEvent[] = [];
   let suppressed = 0;
 
   for (const event of events) {
-    if (!isServiceAllowed(event, options.allowlist)) {
+    if (shouldSendAlert(event, alertStates.get(event.serviceId), options)) {
+      toSend.push(event);
+    } else {
       suppressed += 1;
-      continue;
     }
-
-    const state = alertStates.get(event.serviceId);
-
-    // Recovery alert: only send if we previously alerted on a degraded/down state.
-    if (event.nextStatus === 'up') {
-      if (state && (state.status === 'down' || state.status === 'degraded')) {
-        toSend.push(event);
-      } else {
-        suppressed += 1;
-      }
-      continue;
-    }
-
-    // Deduplicate identical consecutive alerted status.
-    if (state && state.status === event.nextStatus) {
-      suppressed += 1;
-      continue;
-    }
-
-    // Flapping cooldown: suppress non-escalating changes within cooldown window.
-    if (
-      state &&
-      options.nowMs - state.alertedAt < options.cooldownMs &&
-      STATUS_SEVERITY[event.nextStatus] <= STATUS_SEVERITY[state.status]
-    ) {
-      suppressed += 1;
-      continue;
-    }
-
-    toSend.push(event);
   }
 
   return { toSend, suppressed };
@@ -274,82 +288,78 @@ export function formatNtfyRequest(
   return { url: topicUrl, headers, body };
 }
 
+interface WebhookDeliveryRequest {
+  target: string;
+  label: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+  serviceId: string;
+}
+
+async function sendWebhook(req: WebhookDeliveryRequest): Promise<{ target: string; ok: boolean }> {
+  try {
+    const res = await fetch(req.url, {
+      method: 'POST',
+      headers: req.headers,
+      body: req.body,
+      signal: AbortSignal.timeout(ALERT_REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.error(`${req.label} webhook failed with HTTP ${res.status} for ${req.serviceId}`);
+      return { target: req.target, ok: false };
+    }
+    return { target: req.target, ok: true };
+  } catch (err) {
+    console.error(`${req.label} webhook error for ${req.serviceId}:`, err);
+    return { target: req.target, ok: false };
+  }
+}
+
+function buildWebhookRequests(
+  event: AlertTransitionEvent,
+  config: AlertWebhookConfig,
+): WebhookDeliveryRequest[] {
+  const requests: WebhookDeliveryRequest[] = [];
+  if (config.discordWebhookUrl) {
+    requests.push({
+      target: 'discord',
+      label: 'Discord',
+      url: config.discordWebhookUrl,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formatDiscordPayload(event)),
+      serviceId: event.serviceId,
+    });
+  }
+  if (config.slackWebhookUrl) {
+    requests.push({
+      target: 'slack',
+      label: 'Slack',
+      url: config.slackWebhookUrl,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formatSlackPayload(event)),
+      serviceId: event.serviceId,
+    });
+  }
+  if (config.ntfyTopicUrl) {
+    const ntfy = formatNtfyRequest(event, config.ntfyTopicUrl);
+    requests.push({
+      target: 'ntfy',
+      label: 'ntfy',
+      url: ntfy.url,
+      headers: ntfy.headers,
+      body: ntfy.body,
+      serviceId: event.serviceId,
+    });
+  }
+  return requests;
+}
+
 export async function dispatchAlertEvent(
   event: AlertTransitionEvent,
   config: AlertWebhookConfig,
 ): Promise<{ delivered: number; failed: number }> {
-  const tasks: Array<Promise<{ target: string; ok: boolean }>> = [];
-
-  if (config.discordWebhookUrl) {
-    const url = config.discordWebhookUrl;
-    tasks.push(
-      fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formatDiscordPayload(event)),
-        signal: AbortSignal.timeout(ALERT_REQUEST_TIMEOUT_MS),
-      })
-        .then((res) => {
-          if (!res.ok) {
-            console.error(`Discord webhook failed with HTTP ${res.status} for ${event.serviceId}`);
-            return { target: 'discord', ok: false };
-          }
-          return { target: 'discord', ok: true };
-        })
-        .catch((err) => {
-          console.error(`Discord webhook error for ${event.serviceId}:`, err);
-          return { target: 'discord', ok: false };
-        }),
-    );
-  }
-
-  if (config.slackWebhookUrl) {
-    const url = config.slackWebhookUrl;
-    tasks.push(
-      fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formatSlackPayload(event)),
-        signal: AbortSignal.timeout(ALERT_REQUEST_TIMEOUT_MS),
-      })
-        .then((res) => {
-          if (!res.ok) {
-            console.error(`Slack webhook failed with HTTP ${res.status} for ${event.serviceId}`);
-            return { target: 'slack', ok: false };
-          }
-          return { target: 'slack', ok: true };
-        })
-        .catch((err) => {
-          console.error(`Slack webhook error for ${event.serviceId}:`, err);
-          return { target: 'slack', ok: false };
-        }),
-    );
-  }
-
-  if (config.ntfyTopicUrl) {
-    const ntfy = formatNtfyRequest(event, config.ntfyTopicUrl);
-    tasks.push(
-      fetch(ntfy.url, {
-        method: 'POST',
-        headers: ntfy.headers,
-        body: ntfy.body,
-        signal: AbortSignal.timeout(ALERT_REQUEST_TIMEOUT_MS),
-      })
-        .then((res) => {
-          if (!res.ok) {
-            console.error(`ntfy webhook failed with HTTP ${res.status} for ${event.serviceId}`);
-            return { target: 'ntfy', ok: false };
-          }
-          return { target: 'ntfy', ok: true };
-        })
-        .catch((err) => {
-          console.error(`ntfy webhook error for ${event.serviceId}:`, err);
-          return { target: 'ntfy', ok: false };
-        }),
-    );
-  }
-
-  const settled = await Promise.all(tasks);
+  const settled = await Promise.all(buildWebhookRequests(event, config).map(sendWebhook));
   let delivered = 0;
   let failed = 0;
   for (const r of settled) {

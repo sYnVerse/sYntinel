@@ -220,23 +220,33 @@ describe('OutageSidebarComponent', () => {
   });
 
   describe('persisted 24h uptime history', () => {
+    function bucketStatusForIndex(index: number): 'up' | 'degraded' | 'down' | 'unknown' {
+      if (index < 5) return 'unknown';
+      if (index === 28) return 'down';
+      return index === 27 ? 'degraded' : 'up';
+    }
+
+    function makeBucket(index: number, baseMs: number) {
+      const status = bucketStatusForIndex(index);
+      const hasSamples = status !== 'unknown';
+      const avgLatencyMs = !hasSamples ? null : status === 'down' ? 3100 : 85;
+      const maxLatencyMs = !hasSamples ? null : status === 'down' ? 4200 : 110;
+      return {
+        startMs: baseMs - (30 - index) * 48 * 60_000,
+        endMs: baseMs - (29 - index) * 48 * 60_000,
+        status,
+        avgLatencyMs,
+        maxLatencyMs,
+        sampleCount: hasSamples ? 4 : 0,
+        upCount: status === 'up' ? 4 : 0,
+      };
+    }
+
     function makeLiveHistory(
       overrides: Partial<ServiceHistoryResponseDto> = {},
     ): ServiceHistoryResponseDto {
       const baseMs = Date.UTC(2026, 11, 19, 12, 0, 0);
-      const buckets = Array.from({ length: 30 }, (_, i) => ({
-        startMs: baseMs - (30 - i) * 48 * 60_000,
-        endMs: baseMs - (29 - i) * 48 * 60_000,
-        status: (i < 5 ? 'unknown' : i === 28 ? 'down' : i === 27 ? 'degraded' : 'up') as
-          | 'up'
-          | 'degraded'
-          | 'down'
-          | 'unknown',
-        avgLatencyMs: i < 5 ? null : i === 28 ? 3100 : 85,
-        maxLatencyMs: i < 5 ? null : i === 28 ? 4200 : 110,
-        sampleCount: i < 5 ? 0 : 4,
-        upCount: i < 5 ? 0 : i === 28 || i === 27 ? 0 : 4,
-      }));
+      const buckets = Array.from({ length: 30 }, (_, i) => makeBucket(i, baseMs));
 
       return {
         mode: 'live',
@@ -265,6 +275,12 @@ describe('OutageSidebarComponent', () => {
       };
     }
 
+    async function flushHistoryFetch(): Promise<void> {
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+    }
+
     it('renders live persisted timeline cells, unknown buckets, uptime %, and transitions', async () => {
       const historyService = TestBed.inject(HistoryService);
       historyService.clearCache();
@@ -277,10 +293,7 @@ describe('OutageSidebarComponent', () => {
       fixture.componentRef.setInput('currentSimulation', 'none');
       fixture.componentRef.setInput('outage', target);
       fixture.detectChanges();
-
-      await Promise.resolve();
-      await Promise.resolve();
-      fixture.detectChanges();
+      await flushHistoryFetch();
 
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.objectContaining({ serviceId: 'pingdom-9', hours: 24 }),
@@ -300,13 +313,14 @@ describe('OutageSidebarComponent', () => {
       expect(cells[28].getAttribute('title')).toContain('DOWN');
       expect(cells[0].getAttribute('title')).toContain('No samples');
 
+      const transitionText = el.querySelector('.history-transition-item')?.textContent ?? '';
       expect(el.querySelector('.history-transitions-section')).not.toBeNull();
       expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
         'Regional outage detected.',
       );
-      expect(el.querySelector('.history-transition-item')?.textContent).toContain('DEGRADED');
-      expect(el.querySelector('.history-transition-item')?.textContent).toContain('DOWN');
-      expect(el.querySelector('.history-transition-item')?.textContent).toContain('3,100 ms');
+      expect(transitionText).toContain('DEGRADED');
+      expect(transitionText).toContain('DOWN');
+      expect(transitionText).toContain('3,100 ms');
     });
 
     it('shows empty-state message when live history has zero transitions in the last 24h', async () => {
@@ -387,39 +401,26 @@ describe('OutageSidebarComponent', () => {
             uptimePercent: 91.5,
             transitions: [
               {
-                id: 1,
-                serviceId: 'svc-a',
-                serviceName: 'Service A',
-                provider: 'public-feeds',
-                previousStatus: 'up',
-                nextStatus: 'down',
-                latencyMs: 2500,
-                summary: 'Service A incident.',
-                transitionedAt: Date.UTC(2026, 11, 19, 11, 50, 0),
+                id: 1, serviceId: 'svc-a', serviceName: 'Service A', provider: 'public-feeds',
+                previousStatus: 'up', nextStatus: 'down', latencyMs: 2500,
+                summary: 'Service A incident.', transitionedAt: Date.UTC(2026, 11, 19, 11, 50, 0),
               },
             ],
           }),
         )
         .mockImplementationOnce(() => serviceBPromise);
 
-      // Load Service A live history
       fixture.componentRef.setInput('apiMode', 'live');
       fixture.componentRef.setInput('currentSimulation', 'none');
       fixture.componentRef.setInput('outage', makeOutage({ id: 'svc-a', title: 'Service A', status: 'down' }));
       fixture.detectChanges();
-
-      await Promise.resolve();
-      await Promise.resolve();
-      fixture.detectChanges();
+      await flushHistoryFetch();
 
       const el = fixture.nativeElement as HTMLElement;
       expect(component.hasLiveHistory).toBe(true);
       expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('91.5% Uptime');
-      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
-        'Service A incident.',
-      );
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe('Service A incident.');
 
-      // Switch to Service B while its fetchHistory promise is still pending
       fixture.componentRef.setInput('outage', makeOutage({ id: 'svc-b', title: 'Service B', status: 'up' }));
       fixture.detectChanges();
 
@@ -431,35 +432,24 @@ describe('OutageSidebarComponent', () => {
       expect(el.textContent).not.toContain('91.5% Uptime');
       expect(el.textContent).not.toContain('Service A incident.');
 
-      // Resolve Service B and verify its live history renders
       resolveServiceB(
         makeLiveHistory({
           serviceId: 'svc-b',
           uptimePercent: 99.8,
           transitions: [
             {
-              id: 2,
-              serviceId: 'svc-b',
-              serviceName: 'Service B',
-              provider: 'public-feeds',
-              previousStatus: 'degraded',
-              nextStatus: 'up',
-              latencyMs: 95,
-              summary: 'Service B recovered.',
-              transitionedAt: Date.UTC(2026, 11, 19, 11, 55, 0),
+              id: 2, serviceId: 'svc-b', serviceName: 'Service B', provider: 'public-feeds',
+              previousStatus: 'degraded', nextStatus: 'up', latencyMs: 95,
+              summary: 'Service B recovered.', transitionedAt: Date.UTC(2026, 11, 19, 11, 55, 0),
             },
           ],
         }),
       );
-      await Promise.resolve();
-      await Promise.resolve();
-      fixture.detectChanges();
+      await flushHistoryFetch();
 
       expect(component.hasLiveHistory).toBe(true);
       expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('99.8% Uptime');
-      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
-        'Service B recovered.',
-      );
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe('Service B recovered.');
     });
   });
 
