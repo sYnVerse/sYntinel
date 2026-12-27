@@ -179,22 +179,19 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
 
   it('wires canonical head tags and valid WebApplication JSON-LD in src/index.html', () => {
     const html = fs.readFileSync(path.resolve('src/index.html'), 'utf-8');
-    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">');
-    expect(html).toContain('<link rel="icon" href="/favicon.ico?v=2" sizes="any">');
-    expect(html).toContain(
-      '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">',
-    );
-    expect(html).toContain(
-      '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=2">',
-    );
-    expect(html).toContain(
-      '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">',
-    );
-    expect(html).toContain(
-      '<link rel="mask-icon" href="/safari-pinned-tab.svg?v=2" color="#2563EB">',
-    );
-    expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest?v=2">');
-    expect(html).toContain('<meta name="theme-color" content="#0B1021">');
+    const expectedTags = [
+      /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg\?v=2"\s*\/?>/,
+      /<link rel="icon" href="\/favicon\.ico\?v=2" sizes="any"\s*\/?>/,
+      /<link rel="icon" type="image\/png" sizes="32x32" href="\/favicon-32x32\.png\?v=2"\s*\/?>/,
+      /<link rel="icon" type="image\/png" sizes="16x16" href="\/favicon-16x16\.png\?v=2"\s*\/?>/,
+      /<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png\?v=2"\s*\/?>/,
+      /<link rel="mask-icon" href="\/safari-pinned-tab\.svg\?v=2" color="#2563EB"\s*\/?>/,
+      /<link rel="manifest" href="\/manifest\.webmanifest\?v=2"\s*\/?>/,
+      /<meta name="theme-color" content="#0B1021"\s*\/?>/,
+    ];
+    for (const pattern of expectedTags) {
+      expect(html).toMatch(pattern);
+    }
 
     const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
     expect(match).toBeTruthy();

@@ -348,8 +348,10 @@ export const CountryCoordinates: Record<string, GeoLocation> = {
 export function applyJitter(lat: number, lng: number, rangeKm: number = 2): GeoLocation {
   const R = 6371;
   const maxRad = rangeKm / R;
-  const angle = Math.random() * 2 * Math.PI;
-  const dist = Math.random() * maxRad;
+  const random = new Uint32Array(2);
+  crypto.getRandomValues(random);
+  const angle = (random[0] / 0x1_0000_0000) * 2 * Math.PI;
+  const dist = (random[1] / 0x1_0000_0000) * maxRad;
   const dLat = dist * Math.cos(angle);
   const dLng = (dist * Math.sin(angle)) / Math.cos((lat * Math.PI) / 180);
   return {
