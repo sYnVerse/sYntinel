@@ -8,7 +8,11 @@ test.describe('Application shell and mode indicators', () => {
     const pageErrors: Error[] = [];
     page.on('pageerror', (err) => pageErrors.push(err));
 
-    await setupAppRoutes(page, { outages: NORMAL_OUTAGES, mode: 'simulated', provider: 'simulated' });
+    await setupAppRoutes(page, {
+      outages: NORMAL_OUTAGES,
+      mode: 'simulated',
+      provider: 'simulated',
+    });
     await page.goto('/');
 
     await expect(page).toHaveTitle(
@@ -157,7 +161,11 @@ test.describe('Application shell and mode indicators', () => {
   test('includes SEO metadata, OpenGraph/Twitter tags, and WebApplication JSON-LD', async ({
     page,
   }) => {
-    await setupAppRoutes(page, { outages: NORMAL_OUTAGES, mode: 'simulated', provider: 'simulated' });
+    await setupAppRoutes(page, {
+      outages: NORMAL_OUTAGES,
+      mode: 'simulated',
+      provider: 'simulated',
+    });
     await page.goto('/');
 
     await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /3D/);
@@ -166,10 +174,7 @@ test.describe('Application shell and mode indicators', () => {
       'https://syntinel.christran.io/',
     );
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /sYntinel/);
-    await expect(page.locator('meta[property="og:description"]')).toHaveAttribute(
-      'content',
-      /AWS/,
-    );
+    await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /AWS/);
     await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
       'content',
       'https://syntinel.christran.io/og-image.png',

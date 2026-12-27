@@ -13,7 +13,7 @@ export const GOOGLE_WORKSPACE_INCIDENTS_URL =
 export const GOOGLE_WORKSPACE_DASHBOARD_URL = 'https://www.google.com/appsstatus/dashboard/';
 
 const GOOGLE_WORKSPACE_GLOBAL_COORDS = {
-  latitude: 37.4220,
+  latitude: 37.422,
   longitude: -122.0841,
   uncertaintyKm: 1500,
 };

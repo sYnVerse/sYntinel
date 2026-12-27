@@ -105,8 +105,14 @@ function renderForTheBadgeSvg(params: BadgeSvgRenderParams): string {
   const fontSize = 10;
   const letterSpacing = 1;
   const padX = 10;
-  const leftTextWidth = estimateTextWidth(params.labelText, fontSize, { bold: true, letterSpacing });
-  const rightTextWidth = estimateTextWidth(params.messageText, fontSize, { bold: true, letterSpacing });
+  const leftTextWidth = estimateTextWidth(params.labelText, fontSize, {
+    bold: true,
+    letterSpacing,
+  });
+  const rightTextWidth = estimateTextWidth(params.messageText, fontSize, {
+    bold: true,
+    letterSpacing,
+  });
   const leftWidth = Math.max(28, leftTextWidth + padX * 2);
   const rightWidth = Math.max(28, rightTextWidth + padX * 2);
   const totalWidth = leftWidth + rightWidth;
@@ -241,7 +247,10 @@ async function queryServiceBadgeData(
   };
 }
 
-export async function queryBadgeData(db: D1Database | undefined, serviceId: string): Promise<BadgeData> {
+export async function queryBadgeData(
+  db: D1Database | undefined,
+  serviceId: string,
+): Promise<BadgeData> {
   const normalized = serviceId.trim();
   const isGlobal = normalized.toLowerCase() === 'global';
   const defaultLabel = isGlobal ? 'syntinel' : normalized || 'syntinel';

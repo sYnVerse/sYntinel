@@ -67,11 +67,22 @@ describe('Custom self-hosted HTTP probes (src/providers/custom-probes.ts)', () =
 
     const parsed = parseCustomProbesConfig(
       JSON.stringify([
-        { id: 'Synx', name: 'synx.christran.io', url: 'https://synx.christran.io', timeoutMs: 2500 },
+        {
+          id: 'Synx',
+          name: 'synx.christran.io',
+          url: 'https://synx.christran.io',
+          timeoutMs: 2500,
+        },
         { url: 'https://christran.io', method: 'HEAD', expectedStatus: [200, 204] },
         { url: 'https://christran.io' }, // duplicate derived id
         { url: 'ftp://invalid.test' }, // non-http(s)
-        { id: 'clamped', url: 'https://apk.christran.io', timeoutMs: 999999, lat: 37.7, lng: -122.4 },
+        {
+          id: 'clamped',
+          url: 'https://apk.christran.io',
+          timeoutMs: 999999,
+          lat: 37.7,
+          lng: -122.4,
+        },
       ]),
     );
 
@@ -118,7 +129,12 @@ describe('Custom self-hosted HTTP probes (src/providers/custom-probes.ts)', () =
     const results = await fetchCustomProbes(
       JSON.stringify([
         { id: 'ok', name: 'christran.io', url: 'https://christran.io' },
-        { id: 'broken', name: 'broken.christran.io', url: 'https://broken.christran.io', timeoutMs: 1500 },
+        {
+          id: 'broken',
+          name: 'broken.christran.io',
+          url: 'https://broken.christran.io',
+          timeoutMs: 1500,
+        },
         { id: 'ssl', name: 'ssl.christran.io', url: 'https://ssl.christran.io' },
         { id: 'err', name: 'err.christran.io', url: 'https://fivehundred.christran.io' },
       ]),
@@ -153,9 +169,7 @@ describe('Custom self-hosted HTTP probes (src/providers/custom-probes.ts)', () =
       if (host === 'api.pingdom.com') {
         return new Response(
           JSON.stringify({
-            checks: [
-              { id: 1, name: 'GitHub', status: 'up', lastresponsetime: 80 },
-            ],
+            checks: [{ id: 1, name: 'GitHub', status: 'up', lastresponsetime: 80 }],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );

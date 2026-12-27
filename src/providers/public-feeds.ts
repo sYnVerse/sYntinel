@@ -2,10 +2,7 @@ import type { OutageDto } from '../app/outage.models';
 import { AWS_CURRENT_EVENTS_URL, decodeAwsEventsBuffer, parseAwsEvents } from './aws-status';
 import { AZURE_STATUS_FEED_URL, parseAzureRss } from './azure-status';
 import { GCP_INCIDENTS_URL, parseGcpIncidents } from './gcp-status';
-import {
-  GOOGLE_WORKSPACE_INCIDENTS_URL,
-  parseGoogleWorkspaceIncidents,
-} from './google-workspace';
+import { GOOGLE_WORKSPACE_INCIDENTS_URL, parseGoogleWorkspaceIncidents } from './google-workspace';
 import { buildIodaAlertsUrl, parseIodaAlerts } from './ioda';
 import { MICROSOFT_365_STATUS_URL, parseMicrosoft365Status } from './microsoft-365';
 import { parseSlackStatus, SLACK_STATUS_URL } from './slack-status';

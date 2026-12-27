@@ -98,7 +98,8 @@ export function getLogoForName(name: string): string {
   if (n.includes('ioda')) return 'ioda';
   if (n.includes('workspace')) return 'google';
   if (n.includes('google') || n.includes('gcp')) return 'googlecloud';
-  if (n.includes('microsoft 365') || n.includes('m365') || n.includes('office 365')) return 'microsoft365';
+  if (n.includes('microsoft 365') || n.includes('m365') || n.includes('office 365'))
+    return 'microsoft365';
   if (n.includes('microsoft') || n.includes('azure')) return 'microsoftazure';
   return 'statusgator';
 }

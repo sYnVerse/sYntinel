@@ -59,14 +59,16 @@ describe('geolocation', () => {
 
       const defaultRes = applyJitter(originLat, originLng);
       expect(defaultRes.uncertaintyKm).toBe(2);
-      expect(approxDistanceKm(originLat, originLng, defaultRes.latitude, defaultRes.longitude))
-        .toBeLessThanOrEqual(2.05);
+      expect(
+        approxDistanceKm(originLat, originLng, defaultRes.latitude, defaultRes.longitude),
+      ).toBeLessThanOrEqual(2.05);
 
       for (let i = 0; i < 20; i++) {
         const res = applyJitter(originLat, originLng, 50);
         expect(res.uncertaintyKm).toBe(50);
-        expect(approxDistanceKm(originLat, originLng, res.latitude, res.longitude))
-          .toBeLessThanOrEqual(51);
+        expect(
+          approxDistanceKm(originLat, originLng, res.latitude, res.longitude),
+        ).toBeLessThanOrEqual(51);
       }
     });
   });
@@ -87,7 +89,9 @@ describe('geolocation', () => {
     it('matches city names case-insensitively including multi-word cities', () => {
       const tokyo = geolocateFromText('API edge node tokyo degraded');
       expect(tokyo).not.toBeNull();
-      expect(approxDistanceKm(tokyo!.latitude, tokyo!.longitude, 35.6762, 139.6503)).toBeLessThan(5);
+      expect(approxDistanceKm(tokyo!.latitude, tokyo!.longitude, 35.6762, 139.6503)).toBeLessThan(
+        5,
+      );
       expect(tokyo!.uncertaintyKm).toBe(2.5);
 
       const sf = geolocateFromText('San Francisco ingress gateway down');
@@ -98,15 +102,21 @@ describe('geolocation', () => {
     it('extracts location hints from brackets, pins, prepositions, and separators', () => {
       const bracketed = geolocateFromText('[Tokyo] CDN cache miss');
       expect(bracketed).not.toBeNull();
-      expect(approxDistanceKm(bracketed!.latitude, bracketed!.longitude, 35.6762, 139.6503)).toBeLessThan(5);
+      expect(
+        approxDistanceKm(bracketed!.latitude, bracketed!.longitude, 35.6762, 139.6503),
+      ).toBeLessThan(5);
 
       const fullWidth = geolocateFromText('【Osaka】 Payment API');
       expect(fullWidth).not.toBeNull();
-      expect(approxDistanceKm(fullWidth!.latitude, fullWidth!.longitude, 34.6937, 135.5023)).toBeLessThan(5);
+      expect(
+        approxDistanceKm(fullWidth!.latitude, fullWidth!.longitude, 34.6937, 135.5023),
+      ).toBeLessThan(5);
 
       const pinned = geolocateFromText('📍 Bangkok primary DB');
       expect(pinned).not.toBeNull();
-      expect(approxDistanceKm(pinned!.latitude, pinned!.longitude, 13.7563, 100.5018)).toBeLessThan(5);
+      expect(approxDistanceKm(pinned!.latitude, pinned!.longitude, 13.7563, 100.5018)).toBeLessThan(
+        5,
+      );
 
       const prep = geolocateFromText('Outage detected in Paris');
       expect(prep).not.toBeNull();
@@ -128,24 +138,28 @@ describe('geolocation', () => {
       const res = geolocateFromText('🇩🇪 Core backbone alert');
       expect(res).not.toBeNull();
       expect(res!.uncertaintyKm).toBe(CountryCoordinates['germany'].uncertaintyKm);
-      expect(approxDistanceKm(
-        res!.latitude,
-        res!.longitude,
-        CountryCoordinates['germany'].latitude,
-        CountryCoordinates['germany'].longitude,
-      )).toBeLessThanOrEqual(CountryCoordinates['germany'].uncertaintyKm! + 5);
+      expect(
+        approxDistanceKm(
+          res!.latitude,
+          res!.longitude,
+          CountryCoordinates['germany'].latitude,
+          CountryCoordinates['germany'].longitude,
+        ),
+      ).toBeLessThanOrEqual(CountryCoordinates['germany'].uncertaintyKm! + 5);
     });
 
     it('falls back to country name when neither city nor emoji flag is present', () => {
       const res = geolocateFromText('Regional degradation across Australia');
       expect(res).not.toBeNull();
       expect(res!.uncertaintyKm).toBe(CountryCoordinates['australia'].uncertaintyKm);
-      expect(approxDistanceKm(
-        res!.latitude,
-        res!.longitude,
-        CountryCoordinates['australia'].latitude,
-        CountryCoordinates['australia'].longitude,
-      )).toBeLessThanOrEqual(CountryCoordinates['australia'].uncertaintyKm! + 10);
+      expect(
+        approxDistanceKm(
+          res!.latitude,
+          res!.longitude,
+          CountryCoordinates['australia'].latitude,
+          CountryCoordinates['australia'].longitude,
+        ),
+      ).toBeLessThanOrEqual(CountryCoordinates['australia'].uncertaintyKm! + 10);
     });
   });
 });

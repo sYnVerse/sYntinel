@@ -24,13 +24,13 @@ Real-time 3D globe visualization of global service outages and infrastructure he
 
 ## Tech Stack
 
-| Layer | Technology |
-|---|---|
-| Frontend | Angular 19, TypeScript |
-| 3D Visualization | [globe.gl](https://globe.gl/) + Three.js |
-| Backend / Edge | Cloudflare Workers |
-| Styling | Vanilla CSS with glassmorphism & micro-animations |
-| Fonts | JetBrains Mono, Outfit (Google Fonts) |
+| Layer            | Technology                                        |
+| ---------------- | ------------------------------------------------- |
+| Frontend         | Angular 19, TypeScript                            |
+| 3D Visualization | [globe.gl](https://globe.gl/) + Three.js          |
+| Backend / Edge   | Cloudflare Workers                                |
+| Styling          | Vanilla CSS with glassmorphism & micro-animations |
+| Fonts            | JetBrains Mono, Outfit (Google Fonts)             |
 
 ## Getting Started
 
@@ -103,6 +103,7 @@ PINGDOM_API_KEY=your_pingdom_bearer_token
 ```
 
 Provider precedence for `/api/outages`:
+
 1. Disaster simulator override when `?simulate=<preset>` is specified (`solar-flare`, `global-dns`, `aws-collapse`).
 2. Configured paid provider (`PINGDOM_API_KEY` / `STATUSGATOR_API_KEY`), falling back to public feeds if the request fails.
 3. Free live public feeds (Statuspage v2, Google Cloud Status, IODA), cached for 60 seconds.

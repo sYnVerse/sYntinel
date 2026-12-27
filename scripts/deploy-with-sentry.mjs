@@ -76,7 +76,14 @@ if (hasSentryToken) {
     run('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', workerOutDir]);
     injectAndUploadSourceMaps(workerOutDir, serverProject);
     // Deploy the exact Debug-ID-injected Worker bundle
-    run('npx', ['wrangler', 'deploy', path.join(workerOutDir, 'workers.js'), '--config', 'wrangler.jsonc', '--no-bundle']);
+    run('npx', [
+      'wrangler',
+      'deploy',
+      path.join(workerOutDir, 'workers.js'),
+      '--config',
+      'wrangler.jsonc',
+      '--no-bundle',
+    ]);
   } finally {
     rmSync(workerOutDir, { recursive: true, force: true });
   }

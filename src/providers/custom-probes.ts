@@ -101,7 +101,10 @@ function pickFiniteNumber(primary: unknown, fallback: unknown): number | null {
   return null;
 }
 
-function resolveProbeCoords(entry: RawCustomProbeInput, id: string): { latitude: number; longitude: number } {
+function resolveProbeCoords(
+  entry: RawCustomProbeInput,
+  id: string,
+): { latitude: number; longitude: number } {
   const lat = pickFiniteNumber(entry.latitude, entry.lat);
   const lng = pickFiniteNumber(entry.longitude, entry.lng);
   if (lat !== null && lng !== null) {
@@ -227,11 +230,7 @@ function formatProbeError(err: unknown, timeoutMs: number): string {
     return `Probe timed out after ${timeoutMs}ms.`;
   }
   const message =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'string'
-        ? err
-        : 'Unknown probe error';
+    err instanceof Error ? err.message : typeof err === 'string' ? err : 'Unknown probe error';
   if (/tls|ssl|cert/i.test(message)) {
     return truncateText(`TLS/SSL error: ${message}`, 200);
   }

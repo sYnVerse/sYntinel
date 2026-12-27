@@ -136,9 +136,7 @@ describe('sentry-scrub', () => {
           query_string: 'service=aws&token=secret',
           env: { SENTRY_DSN: 'https://public@example.ingest.sentry.io/1', ALERT_SECRET: 'shh' },
         },
-        breadcrumbs: [
-          { message: 'Check #3? Call https://example.com/health?a=1#b' },
-        ],
+        breadcrumbs: [{ message: 'Check #3? Call https://example.com/health?a=1#b' }],
       });
 
       expect('user' in event).toBe(false);
@@ -151,9 +149,7 @@ describe('sentry-scrub', () => {
       expect('data' in event.request!).toBe(false);
       expect('query_string' in event.request!).toBe(false);
       expect('env' in event.request!).toBe(false);
-      expect(event.breadcrumbs).toEqual([
-        { message: 'Check #3? Call https://example.com/health' },
-      ]);
+      expect(event.breadcrumbs).toEqual([{ message: 'Check #3? Call https://example.com/health' }]);
     });
   });
 

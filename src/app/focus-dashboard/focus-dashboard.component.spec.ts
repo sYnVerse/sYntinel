@@ -64,8 +64,24 @@ describe('FocusDashboardComponent', () => {
       uptimePercent: 92.5,
       totalSamples: 40,
       buckets: [
-        { startMs: baseMs - 3600_000, endMs: baseMs - 1800_000, status: 'up' as const, avgLatencyMs: 60, maxLatencyMs: 80, sampleCount: 10, upCount: 10 },
-        { startMs: baseMs - 1800_000, endMs: baseMs, status: 'down' as const, avgLatencyMs: 1200, maxLatencyMs: 4200, sampleCount: 10, upCount: 7 },
+        {
+          startMs: baseMs - 3600_000,
+          endMs: baseMs - 1800_000,
+          status: 'up' as const,
+          avgLatencyMs: 60,
+          maxLatencyMs: 80,
+          sampleCount: 10,
+          upCount: 10,
+        },
+        {
+          startMs: baseMs - 1800_000,
+          endMs: baseMs,
+          status: 'down' as const,
+          avgLatencyMs: 1200,
+          maxLatencyMs: 4200,
+          sampleCount: 10,
+          upCount: 7,
+        },
       ],
       latencySeries: [
         { timestamp: baseMs - 600_000, latencyMs: 100, status: 'up' as const },
@@ -76,8 +92,28 @@ describe('FocusDashboardComponent', () => {
         hours === 168
           ? []
           : [
-              { id: 1, serviceId: 'svc-down', serviceName: 'AWS us-east-1', provider: 'public-feeds', previousStatus: 'up' as const, nextStatus: 'down' as const, latencyMs: 4200, summary: 'AWS regional outage.', transitionedAt: baseMs },
-              { id: 2, serviceId: 'svc-deg', serviceName: 'Slack', provider: 'public-feeds', previousStatus: 'up' as const, nextStatus: 'degraded' as const, latencyMs: 900, summary: 'Slack elevated latency.', transitionedAt: baseMs - 120_000 },
+              {
+                id: 1,
+                serviceId: 'svc-down',
+                serviceName: 'AWS us-east-1',
+                provider: 'public-feeds',
+                previousStatus: 'up' as const,
+                nextStatus: 'down' as const,
+                latencyMs: 4200,
+                summary: 'AWS regional outage.',
+                transitionedAt: baseMs,
+              },
+              {
+                id: 2,
+                serviceId: 'svc-deg',
+                serviceName: 'Slack',
+                provider: 'public-feeds',
+                previousStatus: 'up' as const,
+                nextStatus: 'degraded' as const,
+                latencyMs: 900,
+                summary: 'Slack elevated latency.',
+                transitionedAt: baseMs - 120_000,
+              },
             ],
     };
   }
@@ -94,7 +130,9 @@ describe('FocusDashboardComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.focus-stream-layer__cover')?.getAttribute('aria-hidden')).toBeNull();
     expect(el.querySelector('.focus-dashboard')?.getAttribute('role')).toBe('region');
-    expect(el.querySelector('.focus-dashboard')?.getAttribute('aria-label')).toBe('Focus mode NOC dashboard');
+    expect(el.querySelector('.focus-dashboard')?.getAttribute('aria-label')).toBe(
+      'Focus mode NOC dashboard',
+    );
     expectText(el, '.focus-dashboard-title', 'Global Network Systems');
     expectText(el, '.focus-dashboard-status-tag', 'ALL OPERATIONAL');
     expectText(el, '.metric-value', '48 ms');
@@ -102,8 +140,11 @@ describe('FocusDashboardComponent', () => {
     expect(el.textContent).not.toContain('Active Probe Nodes');
 
     component.selectedOutage = makeOutage({
-      title: 'Cloudflare (FRA)', status: 'down', latencyMs: 6230,
-      platform: 'simulated', description: 'Carrier signal lost.',
+      title: 'Cloudflare (FRA)',
+      status: 'down',
+      latencyMs: 6230,
+      platform: 'simulated',
+      description: 'Carrier signal lost.',
     });
     fixture.detectChanges();
 
@@ -141,7 +182,9 @@ describe('FocusDashboardComponent', () => {
     await flushMicrotasks();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ serviceId: 'svc-down', hours: 24 }));
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceId: 'svc-down', hours: 24 }),
+    );
     expectText(el, '[data-testid="focus-sla-uptime"]', '92.5%');
     expectText(el, '[data-testid="focus-sla-samples"]', '40');
     expectText(el, '[data-testid="focus-sla-avg"]', '1,733 ms');
@@ -153,18 +196,26 @@ describe('FocusDashboardComponent', () => {
     expect(el.querySelectorAll('.focus-uptime-cell').length).toBe(2);
 
     const pills = Array.from(el.querySelectorAll('.focus-service-pill')) as HTMLButtonElement[];
-    expect(pills.map((p) => p.getAttribute('data-service-id'))).toEqual(['svc-down', 'svc-deg', 'svc-up']);
+    expect(pills.map((p) => p.getAttribute('data-service-id'))).toEqual([
+      'svc-down',
+      'svc-deg',
+      'svc-up',
+    ]);
 
     expect(el.querySelectorAll('.focus-transition-row').length).toBe(2);
     (el.querySelector('[data-severity-filter="down"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(el.querySelectorAll('.focus-transition-row').length).toBe(1);
-    expect(el.querySelector('.focus-transition-row')?.textContent).toContain('AWS regional outage.');
+    expect(el.querySelector('.focus-transition-row')?.textContent).toContain(
+      'AWS regional outage.',
+    );
 
     (el.querySelector('[data-severity-filter="degraded"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(el.querySelectorAll('.focus-transition-row').length).toBe(1);
-    expect(el.querySelector('.focus-transition-row')?.textContent).toContain('Slack elevated latency.');
+    expect(el.querySelector('.focus-transition-row')?.textContent).toContain(
+      'Slack elevated latency.',
+    );
   });
 
   it('toggles Global Fleet scope, switches timeframes, and shows D1 heartbeats when empty', async () => {
@@ -175,7 +226,9 @@ describe('FocusDashboardComponent', () => {
     (el.querySelector('[data-scope="fleet"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     await flushMicrotasks();
-    expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: null, hours: 24 }));
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serviceId: null, hours: 24 }),
+    );
     expectText(el, '.focus-dashboard-title', 'Global Network Systems');
 
     const serviceSelectedSpy = vi.spyOn(component.serviceSelected, 'emit');
@@ -186,11 +239,17 @@ describe('FocusDashboardComponent', () => {
 
     component.setFocusScope('fleet');
     fixture.detectChanges();
-    for (const [label, expectedHours] of [['1h', 1], ['6h', 6], ['7d', 168]] as const) {
+    for (const [label, expectedHours] of [
+      ['1h', 1],
+      ['6h', 6],
+      ['7d', 168],
+    ] as const) {
       (el.querySelector(`[data-timeframe="${label}"]`) as HTMLButtonElement).click();
       fixture.detectChanges();
       await flushMicrotasks();
-      expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: null, hours: expectedHours }));
+      expect(fetchSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ serviceId: null, hours: expectedHours }),
+      );
     }
 
     expectText(el, '.focus-history-mode-badge', 'LIVE 7D HISTORY');
@@ -227,7 +286,9 @@ describe('FocusDashboardComponent', () => {
 
     let resolveSecond!: (value: Awaited<ReturnType<HistoryService['fetchHistory']>>) => void;
     const secondPromise = new Promise<Awaited<ReturnType<HistoryService['fetchHistory']>>>(
-      (resolve) => { resolveSecond = resolve; },
+      (resolve) => {
+        resolveSecond = resolve;
+      },
     );
 
     const github = makeOutage({ id: 'simulated-github', title: 'GitHub', status: 'up' });
@@ -244,7 +305,17 @@ describe('FocusDashboardComponent', () => {
           { timestamp: baseMs, latencyMs: 90, status: 'up' },
         ],
         transitions: [
-          { id: 1, serviceId: 'simulated-github', serviceName: 'GitHub', provider: 'public-feeds', previousStatus: 'degraded', nextStatus: 'up', latencyMs: 90, summary: 'GitHub recovered.', transitionedAt: baseMs },
+          {
+            id: 1,
+            serviceId: 'simulated-github',
+            serviceName: 'GitHub',
+            provider: 'public-feeds',
+            previousStatus: 'degraded',
+            nextStatus: 'up',
+            latencyMs: 90,
+            summary: 'GitHub recovered.',
+            transitionedAt: baseMs,
+          },
         ],
       })
       .mockImplementationOnce(() => secondPromise);
@@ -277,7 +348,17 @@ describe('FocusDashboardComponent', () => {
       totalSamples: 10,
       buckets: [],
       transitions: [
-        { id: 2, serviceId: 'statuspage-slack', serviceName: 'Slack', provider: 'public-feeds', previousStatus: 'degraded', nextStatus: 'down', latencyMs: 4000, summary: 'Slack outage confirmed.', transitionedAt: baseMs },
+        {
+          id: 2,
+          serviceId: 'statuspage-slack',
+          serviceName: 'Slack',
+          provider: 'public-feeds',
+          previousStatus: 'degraded',
+          nextStatus: 'down',
+          latencyMs: 4000,
+          summary: 'Slack outage confirmed.',
+          transitionedAt: baseMs,
+        },
       ],
     });
     await flushMicrotasks();
@@ -612,7 +693,9 @@ describe('FocusDashboardComponent', () => {
     expect(banner.querySelector('.focus-incident-banner__label')?.textContent?.trim()).toBe(
       'Active Incident',
     );
-    expect(banner.compareDocumentPosition(logsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      banner.compareDocumentPosition(logsCard) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     const link = banner.querySelector('.focus-incident-banner__link') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('https://www.cloudflarestatus.com/incidents/abc123');
@@ -637,9 +720,9 @@ describe('FocusDashboardComponent', () => {
       link: 'https://status.cloud.google.com/',
     });
     fixture.detectChanges();
-    expect(
-      el.querySelector('.focus-incident-banner__desc')?.textContent?.trim(),
-    ).toBe('No incident summary provided by upstream feed.');
+    expect(el.querySelector('.focus-incident-banner__desc')?.textContent?.trim()).toBe(
+      'No incident summary provided by upstream feed.',
+    );
 
     component.focusScope = 'fleet';
     fixture.detectChanges();

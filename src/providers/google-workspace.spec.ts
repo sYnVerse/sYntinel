@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  GOOGLE_WORKSPACE_DASHBOARD_URL,
-  parseGoogleWorkspaceIncidents,
-} from './google-workspace';
+import { GOOGLE_WORKSPACE_DASHBOARD_URL, parseGoogleWorkspaceIncidents } from './google-workspace';
 
 describe('parseGoogleWorkspaceIncidents', () => {
   const fixedNow = Date.parse('2026-12-20T12:00:00Z');
@@ -30,7 +27,7 @@ describe('parseGoogleWorkspaceIncidents', () => {
         link: GOOGLE_WORKSPACE_DASHBOARD_URL,
         latencyMs: 82,
         timestamp: fixedNow,
-        latitude: 37.4220,
+        latitude: 37.422,
         longitude: -122.0841,
       });
       expect(out[0].thumbnail).toContain('cdn.simpleicons.org/google/10B981');
@@ -88,7 +85,7 @@ describe('parseGoogleWorkspaceIncidents', () => {
     expect(drive.description).toBe('Elevated latency when uploading files.');
     expect(drive.timestamp).toBe(fixedNow);
     // Falls back deterministically near Mountain View global coords
-    expect(Math.abs(drive.latitude - 37.4220)).toBeLessThan(0.5);
+    expect(Math.abs(drive.latitude - 37.422)).toBeLessThan(0.5);
     expect(Math.abs(drive.longitude - -122.0841)).toBeLessThan(0.5);
 
     const meet = out.find((item) => item.id === 'google-workspace-ws-3')!;

@@ -24,7 +24,12 @@ describe('decodeAwsEventsBuffer', () => {
     const sample = [{ arn: 'arn:aws:health:us-east-1::event/EC2/1', status: '3' }];
     const buf = encodeUtf16Le(JSON.stringify(sample), true);
     expect(decodeAwsEventsBuffer(buf, 'application/json;charset=utf-16')).toEqual(sample);
-    expect(decodeAwsEventsBuffer(encodeUtf16Le(JSON.stringify(sample), false), 'application/json;charset=utf-16')).toEqual(sample);
+    expect(
+      decodeAwsEventsBuffer(
+        encodeUtf16Le(JSON.stringify(sample), false),
+        'application/json;charset=utf-16',
+      ),
+    ).toEqual(sample);
   });
 
   it('falls back to UTF-8 decoding when no UTF-16 BOM or charset is present', () => {
@@ -111,9 +116,9 @@ describe('parseAwsEvents', () => {
 
     const frankfurt = out[2];
     expect(frankfurt.status).toBe('degraded');
-    expect(
-      Math.abs(frankfurt.latitude - AWS_REGION_COORDS['eu-central-1'].latitude),
-    ).toBeLessThan(0.5);
+    expect(Math.abs(frankfurt.latitude - AWS_REGION_COORDS['eu-central-1'].latitude)).toBeLessThan(
+      0.5,
+    );
   });
 
   it('returns an empty array for malformed non-array payloads', () => {

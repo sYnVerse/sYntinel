@@ -79,7 +79,9 @@ describe('parseGcpIncidents', () => {
 
     const euWest2 = out.find((o) => o.id === 'gcp-inc-1-europe-west2')!;
     expect(euWest2.status).toBe('down');
-    expect(Math.abs(euWest2.latitude - GCP_REGION_COORDS['europe-west2'].latitude)).toBeLessThan(0.5);
+    expect(Math.abs(euWest2.latitude - GCP_REGION_COORDS['europe-west2'].latitude)).toBeLessThan(
+      0.5,
+    );
 
     const asiaSe1 = out.find((o) => o.id === 'gcp-inc-2-asia-southeast1')!;
     expect(asiaSe1.status).toBe('degraded');

@@ -9,7 +9,11 @@
         {{ hasLiveHistory ? 'Live' : 'Simulated' }}
       </span>
     </div>
-    <div class="focus-control-group focus-control-group--compact" role="group" aria-label="Filter log severity">
+    <div
+      class="focus-control-group focus-control-group--compact"
+      role="group"
+      aria-label="Filter log severity"
+    >
       @for (opt of severityOptions; track opt.value) {
         <button
           type="button"

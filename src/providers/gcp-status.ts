@@ -19,21 +19,29 @@ export interface GcpRegionCoords {
 
 export const GCP_REGION_COORDS: Record<string, GcpRegionCoords> = {
   'us-central1': { latitude: 41.2619, longitude: -95.8608, label: 'us-central1 (Iowa)' },
-  'us-east1': { latitude: 33.1960, longitude: -80.0131, label: 'us-east1 (South Carolina)' },
+  'us-east1': { latitude: 33.196, longitude: -80.0131, label: 'us-east1 (South Carolina)' },
   'us-east4': { latitude: 39.0438, longitude: -77.4874, label: 'us-east4 (N. Virginia)' },
   'us-west1': { latitude: 45.5946, longitude: -121.1787, label: 'us-west1 (Oregon)' },
-  'europe-west1': { latitude: 50.4530, longitude: 3.8168, label: 'europe-west1 (Belgium)' },
+  'europe-west1': { latitude: 50.453, longitude: 3.8168, label: 'europe-west1 (Belgium)' },
   'europe-west2': { latitude: 51.5074, longitude: -0.1278, label: 'europe-west2 (London)' },
-  'europe-west4': { latitude: 53.4426, longitude: 6.8310, label: 'europe-west4 (Netherlands)' },
+  'europe-west4': { latitude: 53.4426, longitude: 6.831, label: 'europe-west4 (Netherlands)' },
   'asia-east1': { latitude: 24.0518, longitude: 120.5161, label: 'asia-east1 (Taiwan)' },
   'asia-northeast1': { latitude: 35.6762, longitude: 139.6503, label: 'asia-northeast1 (Tokyo)' },
-  'asia-southeast1': { latitude: 1.3404, longitude: 103.7090, label: 'asia-southeast1 (Singapore)' },
-  'australia-southeast1': { latitude: -33.8688, longitude: 151.2093, label: 'australia-southeast1 (Sydney)' },
-  'southamerica-east1': { latitude: -23.5505, longitude: -46.6333, label: 'southamerica-east1 (São Paulo)' },
+  'asia-southeast1': { latitude: 1.3404, longitude: 103.709, label: 'asia-southeast1 (Singapore)' },
+  'australia-southeast1': {
+    latitude: -33.8688,
+    longitude: 151.2093,
+    label: 'australia-southeast1 (Sydney)',
+  },
+  'southamerica-east1': {
+    latitude: -23.5505,
+    longitude: -46.6333,
+    label: 'southamerica-east1 (São Paulo)',
+  },
 };
 
 const GCP_ANCHOR_REGIONS = ['us-east1', 'europe-west4', 'asia-northeast1'] as const;
-const GCP_GLOBAL_COORDS = { latitude: 37.4220, longitude: -122.0841, uncertaintyKm: 1500 };
+const GCP_GLOBAL_COORDS = { latitude: 37.422, longitude: -122.0841, uncertaintyKm: 1500 };
 
 export interface GcpLocation {
   id?: string;
@@ -140,7 +148,11 @@ function getIncidentSourceLocations(incident: GcpIncident): GcpLocation[] {
 }
 
 function readLocationHint(loc: GcpLocation): string {
-  return (typeof loc.title === 'string' && loc.title.trim()) || (typeof loc.id === 'string' && loc.id.trim()) || '';
+  return (
+    (typeof loc.title === 'string' && loc.title.trim()) ||
+    (typeof loc.id === 'string' && loc.id.trim()) ||
+    ''
+  );
 }
 
 function buildFallbackLocation(id: string, hint: string): FallbackGcpLocation | null {
@@ -196,7 +208,14 @@ function resolveGcpLocations(sourceLocations: GcpLocation[]): {
 
 function buildGcpIncidentDto(
   base: GcpIncidentBase,
-  point: { suffix: string; label: string; lat: number; lng: number; jitterKm: number; uncertaintyKm: number },
+  point: {
+    suffix: string;
+    label: string;
+    lat: number;
+    lng: number;
+    jitterKm: number;
+    uncertaintyKm: number;
+  },
 ): OutageDto {
   const id = `gcp-${base.incidentKey}-${point.suffix}`;
   const jittered = applyDeterministicJitter(point.lat, point.lng, point.jitterKm, id);
@@ -235,7 +254,9 @@ function buildGcpIncidentBase(
   const parsedTime = Date.parse(incident.modified || incident.begin || '');
 
   return {
-    incidentKey: (incident.id || incident.number || `${index}`).toString().replace(/[^a-zA-Z0-9_-]/g, '-'),
+    incidentKey: (incident.id || incident.number || `${index}`)
+      .toString()
+      .replace(/[^a-zA-Z0-9_-]/g, '-'),
     serviceName,
     description: truncateText(rawDesc, 280),
     link: resolveGcpLink(incident.uri),
@@ -260,7 +281,10 @@ function buildRegionalDtos(base: GcpIncidentBase, matchedRegionIds: Set<string>)
   });
 }
 
-function buildFallbackDtos(base: GcpIncidentBase, fallbackLocations: FallbackGcpLocation[]): OutageDto[] {
+function buildFallbackDtos(
+  base: GcpIncidentBase,
+  fallbackLocations: FallbackGcpLocation[],
+): OutageDto[] {
   return fallbackLocations.map((fb) =>
     buildGcpIncidentDto(base, {
       suffix: fb.key,
@@ -284,7 +308,12 @@ function buildGlobalDto(base: GcpIncidentBase): OutageDto {
   });
 }
 
-function expandGcpIncident(incident: GcpIncident, index: number, safeNow: number, safeLatency: number): OutageDto[] {
+function expandGcpIncident(
+  incident: GcpIncident,
+  index: number,
+  safeNow: number,
+  safeLatency: number,
+): OutageDto[] {
   const base = buildGcpIncidentBase(incident, index, safeNow, safeLatency);
   const { matchedRegionIds, fallbackLocations } = resolveGcpLocations(
     getIncidentSourceLocations(incident),

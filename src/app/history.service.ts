@@ -1,8 +1,5 @@
 import { Injectable } from '@angular/core';
-import type {
-  HistoryBucketDto,
-  ServiceHistoryResponseDto,
-} from './history.models';
+import type { HistoryBucketDto, ServiceHistoryResponseDto } from './history.models';
 
 interface CacheEntry {
   data: ServiceHistoryResponseDto;
@@ -54,12 +51,14 @@ export class HistoryService {
     this.cache.clear();
   }
 
-  async fetchHistory(options: {
-    serviceId?: string | null;
-    hours?: number;
-    signal?: AbortSignal;
-    bypassCache?: boolean;
-  } = {}): Promise<ServiceHistoryResponseDto | null> {
+  async fetchHistory(
+    options: {
+      serviceId?: string | null;
+      hours?: number;
+      signal?: AbortSignal;
+      bypassCache?: boolean;
+    } = {},
+  ): Promise<ServiceHistoryResponseDto | null> {
     const normalizedServiceId = options.serviceId?.trim() || null;
     const hours =
       typeof options.hours === 'number' && Number.isFinite(options.hours)

@@ -1,6 +1,7 @@
 {
   "name": "syntinel-angular",
   "version": "0.0.0",
+  "private": true,
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
@@ -19,7 +20,6 @@
     "deploy:preview": "npm run build:prod && npx wrangler preview",
     "preview": "npm run build:prod && npx wrangler dev"
   },
-  "private": true,
   "dependencies": {
     "@angular/common": "^19.2.0",
     "@angular/compiler": "^19.2.0",

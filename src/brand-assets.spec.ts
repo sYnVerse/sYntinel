@@ -38,7 +38,12 @@ function extractIdatPayload(buf: Uint8Array): Uint8Array {
   let offset = 8;
   while (offset + 8 <= buf.byteLength) {
     const length = view.getUint32(offset);
-    const type = String.fromCharCode(buf[offset + 4], buf[offset + 5], buf[offset + 6], buf[offset + 7]);
+    const type = String.fromCharCode(
+      buf[offset + 4],
+      buf[offset + 5],
+      buf[offset + 6],
+      buf[offset + 7],
+    );
     if (type === 'IDAT') {
       chunks.push(buf.subarray(offset + 8, offset + 8 + length));
       totalLength += length;
@@ -100,7 +105,12 @@ function decodePngRgba(filePath: string): { width: number; height: number; rgba:
   for (let y = 0; y < height; y++) {
     const rawOffset = y * (stride + 1);
     const outRow = rgba.subarray(y * stride, (y + 1) * stride);
-    unfilterRow(raw[rawOffset], raw.subarray(rawOffset + 1, rawOffset + 1 + stride), outRow, prevRow);
+    unfilterRow(
+      raw[rawOffset],
+      raw.subarray(rawOffset + 1, rawOffset + 1 + stride),
+      outRow,
+      prevRow,
+    );
     prevRow = outRow;
   }
   return { width, height, rgba };
@@ -153,7 +163,9 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
       true,
     );
     expect(
-      manifest.icons.some((i) => i.src === '/icon-512.png?v=2' && i.sizes === '512x512' && !i.purpose),
+      manifest.icons.some(
+        (i) => i.src === '/icon-512.png?v=2' && i.sizes === '512x512' && !i.purpose,
+      ),
     ).toBe(true);
     expect(
       manifest.icons.some(
@@ -169,10 +181,18 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
     const html = fs.readFileSync(path.resolve('src/index.html'), 'utf-8');
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">');
     expect(html).toContain('<link rel="icon" href="/favicon.ico?v=2" sizes="any">');
-    expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">');
-    expect(html).toContain('<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=2">');
-    expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">');
-    expect(html).toContain('<link rel="mask-icon" href="/safari-pinned-tab.svg?v=2" color="#2563EB">');
+    expect(html).toContain(
+      '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">',
+    );
+    expect(html).toContain(
+      '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=2">',
+    );
+    expect(html).toContain(
+      '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">',
+    );
+    expect(html).toContain(
+      '<link rel="mask-icon" href="/safari-pinned-tab.svg?v=2" color="#2563EB">',
+    );
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest?v=2">');
     expect(html).toContain('<meta name="theme-color" content="#0B1021">');
 

@@ -46,7 +46,10 @@ function makeOutage(overrides: Partial<OutageDto> = {}): OutageDto {
   };
 }
 
-function createMockAlertDb(initialStates: Record<string, AlertStateEntry> = {}, initialLatest: Record<string, 'up' | 'degraded' | 'down'> = {}) {
+function createMockAlertDb(
+  initialStates: Record<string, AlertStateEntry> = {},
+  initialLatest: Record<string, 'up' | 'degraded' | 'down'> = {},
+) {
   const states = new Map<string, AlertStateEntry>(Object.entries(initialStates));
   const latest = new Map<string, 'up' | 'degraded' | 'down'>(Object.entries(initialLatest));
   const upsertedAlerts: Array<{ serviceId: string; status: string; alertedAt: number }> = [];
@@ -146,7 +149,9 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
       NOW_MS,
     );
 
-    expect(events.map((e) => `${e.serviceId}:${e.previousStatus ?? 'null'}->${e.nextStatus}`)).toEqual([
+    expect(
+      events.map((e) => `${e.serviceId}:${e.previousStatus ?? 'null'}->${e.nextStatus}`),
+    ).toEqual([
       'svc-down:up->down',
       'svc-deg:up->degraded',
       'svc-esc:degraded->down',
@@ -176,9 +181,26 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
       [
         baseEvent, // duplicate degraded
         { ...baseEvent, nextStatus: 'down', previousStatus: 'degraded' }, // escalation inside cooldown -> allowed!
-        { ...baseEvent, serviceId: 'statuspage-github', serviceName: 'GitHub', previousStatus: 'down', nextStatus: 'up' }, // recovery -> allowed!
-        { ...baseEvent, serviceId: 'statuspage-slack', serviceName: 'Slack', previousStatus: 'down', nextStatus: 'up' }, // unalerted recovery -> suppressed
-        { ...baseEvent, serviceId: 'statuspage-ignored', serviceName: 'Ignored', nextStatus: 'down' }, // blocked by allowlist
+        {
+          ...baseEvent,
+          serviceId: 'statuspage-github',
+          serviceName: 'GitHub',
+          previousStatus: 'down',
+          nextStatus: 'up',
+        }, // recovery -> allowed!
+        {
+          ...baseEvent,
+          serviceId: 'statuspage-slack',
+          serviceName: 'Slack',
+          previousStatus: 'down',
+          nextStatus: 'up',
+        }, // unalerted recovery -> suppressed
+        {
+          ...baseEvent,
+          serviceId: 'statuspage-ignored',
+          serviceName: 'Ignored',
+          nextStatus: 'down',
+        }, // blocked by allowlist
       ],
       states,
       {
@@ -220,7 +242,9 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
       transitionedAt: NOW_MS,
     };
 
-    const discord = formatDiscordPayload(event) as { embeds: Array<{ title: string; color: number }> };
+    const discord = formatDiscordPayload(event) as {
+      embeds: Array<{ title: string; color: number }>;
+    };
     expect(discord.embeds[0].title).toContain('[DOWN] Cloudflare: UP → DOWN');
     expect(discord.embeds[0].color).toBe(0xef4444);
 

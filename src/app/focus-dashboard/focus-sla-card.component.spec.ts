@@ -70,11 +70,17 @@ describe('FocusSlaCardComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.focus-card-mode-tag')?.textContent?.trim()).toBe('D1 Live');
     expect(el.querySelector('[data-testid="focus-sla-uptime"]')?.textContent?.trim()).toBe('98.4%');
-    expect(el.querySelector('[data-testid="focus-sla-samples"]')?.textContent?.trim()).toBe('1,200');
+    expect(el.querySelector('[data-testid="focus-sla-samples"]')?.textContent?.trim()).toBe(
+      '1,200',
+    );
     expect(el.querySelector('[data-testid="focus-sla-avg"]')?.textContent?.trim()).toBe('240 ms');
-    expect(el.querySelector('[data-testid="focus-sla-peak"]')?.textContent?.trim()).toBe('1,950 ms');
+    expect(el.querySelector('[data-testid="focus-sla-peak"]')?.textContent?.trim()).toBe(
+      '1,950 ms',
+    );
     expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain('Up 2');
-    expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain('Degraded 1');
+    expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain(
+      'Degraded 1',
+    );
     expect(el.querySelector('[data-testid="focus-fleet-counts"]')?.textContent).toContain('Down 1');
     expect(el.querySelectorAll('.focus-health-bar__seg').length).toBe(3);
 

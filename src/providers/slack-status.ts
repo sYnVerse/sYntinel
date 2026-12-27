@@ -46,7 +46,9 @@ export function parseSlackStatus(
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
   const safeLatency = Number.isFinite(latencyMs) && latencyMs >= 0 ? Math.round(latencyMs) : 0;
   const incidents = Array.isArray(data.active_incidents)
-    ? data.active_incidents.filter((item): item is SlackIncident => Boolean(item && typeof item === 'object'))
+    ? data.active_incidents.filter((item): item is SlackIncident =>
+        Boolean(item && typeof item === 'object'),
+      )
     : [];
 
   let status: OutageStatus = 'up';
@@ -96,7 +98,9 @@ export function parseSlackStatus(
       parts.push(titles.join('; '));
     }
     description = truncateText(
-      parts.length > 0 ? parts.join(' ') : `Active Slack ${status === 'down' ? 'outage' : 'incident'} reported.`,
+      parts.length > 0
+        ? parts.join(' ')
+        : `Active Slack ${status === 'down' ? 'outage' : 'incident'} reported.`,
       280,
     );
   } else if (typeof data.status === 'string' && data.status.trim().toLowerCase() !== 'ok') {

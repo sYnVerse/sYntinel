@@ -1,12 +1,6 @@
 import type { OutageDto } from './outage.models';
 
-export type OutageCategory =
-  | 'Cloud'
-  | 'AI'
-  | 'CDN/DNS'
-  | 'DevTools'
-  | 'ISP/BGP'
-  | 'My Services';
+export type OutageCategory = 'Cloud' | 'AI' | 'CDN/DNS' | 'DevTools' | 'ISP/BGP' | 'My Services';
 
 export type OutageStatusFilter = 'down' | 'degraded' | 'up';
 
@@ -177,7 +171,9 @@ export function loadMyStackIds(storage: Storage | null = getDefaultStorage()): S
     if (!raw) return new Set();
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0));
+    return new Set(
+      parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0),
+    );
   } catch {
     return new Set();
   }

@@ -171,18 +171,60 @@ describe('network-layers', () => {
   it('returns no arcs when all outages are operational', () => {
     const outages = [
       makeOutage({ id: 'aws', service: 'aws', title: 'AWS us-east-1', status: 'up' }),
-      makeOutage({ id: 'slack', service: 'slack', title: 'Slack', status: 'up', latitude: 51.5, longitude: -0.12 }),
+      makeOutage({
+        id: 'slack',
+        service: 'slack',
+        title: 'Slack',
+        status: 'up',
+        latitude: 51.5,
+        longitude: -0.12,
+      }),
     ];
     expect(buildBlastRadiusArcs(outages)).toEqual([]);
   });
 
   it('generates directed arcs for aws-collapse and global-dns scenarios without self-loops', () => {
     const outages = [
-      makeOutage({ id: 'aws', service: 'aws', title: 'AWS us-east-1', status: 'down', latitude: 38.03, longitude: -78.5 }),
-      makeOutage({ id: 'aws-dup', service: 'aws', title: 'AWS same-spot', status: 'down', latitude: 38.03, longitude: -78.5 }),
-      makeOutage({ id: 'vercel', service: 'vercel', title: 'Vercel Edge', status: 'degraded', latitude: 52.52, longitude: 13.4 }),
-      makeOutage({ id: 'slack', service: 'slack', title: 'Slack', status: 'degraded', latitude: 51.5, longitude: -0.12 }),
-      makeOutage({ id: 'github', service: 'github', title: 'GitHub', status: 'up', latitude: 37.77, longitude: -122.41 }),
+      makeOutage({
+        id: 'aws',
+        service: 'aws',
+        title: 'AWS us-east-1',
+        status: 'down',
+        latitude: 38.03,
+        longitude: -78.5,
+      }),
+      makeOutage({
+        id: 'aws-dup',
+        service: 'aws',
+        title: 'AWS same-spot',
+        status: 'down',
+        latitude: 38.03,
+        longitude: -78.5,
+      }),
+      makeOutage({
+        id: 'vercel',
+        service: 'vercel',
+        title: 'Vercel Edge',
+        status: 'degraded',
+        latitude: 52.52,
+        longitude: 13.4,
+      }),
+      makeOutage({
+        id: 'slack',
+        service: 'slack',
+        title: 'Slack',
+        status: 'degraded',
+        latitude: 51.5,
+        longitude: -0.12,
+      }),
+      makeOutage({
+        id: 'github',
+        service: 'github',
+        title: 'GitHub',
+        status: 'up',
+        latitude: 37.77,
+        longitude: -122.41,
+      }),
     ];
 
     const arcs = buildBlastRadiusArcs(outages);
@@ -197,8 +239,7 @@ describe('network-layers', () => {
       expect(arc.severity).toBe('down');
       expect(arc.sourceLabel).not.toBe(arc.targetLabel);
       const zeroDist =
-        Math.abs(arc.startLat - arc.endLat) < 1e-4 &&
-        Math.abs(arc.startLng - arc.endLng) < 1e-4;
+        Math.abs(arc.startLat - arc.endLat) < 1e-4 && Math.abs(arc.startLng - arc.endLng) < 1e-4;
       expect(zeroDist).toBe(false);
     }
   });

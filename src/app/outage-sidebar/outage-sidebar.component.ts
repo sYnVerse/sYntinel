@@ -37,11 +37,7 @@ import type {
   StatusTransitionDto,
   UptimeBucketStatus,
 } from '../history.models';
-import {
-  HistoryService,
-  formatBucketTooltip,
-  formatUtcTime,
-} from '../history.service';
+import { HistoryService, formatBucketTooltip, formatUtcTime } from '../history.service';
 
 @Component({
   selector: 'app-outage-sidebar',
@@ -116,7 +112,7 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
     }
     return `Connected to ${this.modeLabel} feed`;
   }
-  
+
   @Output() closing = new EventEmitter<void>();
   @Output() closed = new EventEmitter<void>();
   @Output() outagePick = new EventEmitter<GlobeOutagePoint>();
@@ -148,9 +144,13 @@ export class OutageSidebarComponent implements OnInit, AfterViewInit, OnChanges,
   simulatorSectionExpanded = false;
 
   get outageSearchDockSummary(): string {
-    const active = this.allOutages.filter(o => o.status !== 'up').length;
+    const active = this.allOutages.filter((o) => o.status !== 'up').length;
     if (!this.dataLoaded) return 'Loading…';
-    return active === 0 ? 'All systems operational' : (active === 1 ? '1 active incident' : `${active} active incidents`);
+    return active === 0
+      ? 'All systems operational'
+      : active === 1
+        ? '1 active incident'
+        : `${active} active incidents`;
   }
 
   get incidentRegionLabel(): string {

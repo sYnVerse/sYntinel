@@ -1,8 +1,4 @@
-import {
-  clampHistoryHours,
-  queryServiceHistory,
-  type D1Database,
-} from './history';
+import { clampHistoryHours, queryServiceHistory, type D1Database } from './history';
 import type { ServiceStatus } from './app/history.models';
 
 export const MCP_SERVER_NAME = 'syntinel-mcp';
@@ -71,7 +67,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       properties: {
         service_id: {
           type: 'string',
-          description: 'Monitored service identifier (e.g. statuspage-cloudflare, statuspage-github).',
+          description:
+            'Monitored service identifier (e.g. statuspage-cloudflare, statuspage-github).',
         },
       },
       required: ['service_id'],
@@ -219,11 +216,7 @@ function jsonRpcError(
   return buildJsonRpcResponse(id, { error: { code, message } }, status);
 }
 
-function buildToolResponse(
-  id: string | number | null,
-  text: string,
-  isError: boolean,
-): Response {
+function buildToolResponse(id: string | number | null, text: string, isError: boolean): Response {
   return jsonRpcResult(id, {
     content: [{ type: 'text', text }],
     isError,
@@ -617,7 +610,10 @@ async function parseJsonRpcPayload(request: Request): Promise<ParsedRpcCall | Re
   };
 }
 
-function handleInitializeMethod(id: string | number | null, params: Record<string, unknown>): Response {
+function handleInitializeMethod(
+  id: string | number | null,
+  params: Record<string, unknown>,
+): Response {
   const requestedVersion =
     typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
   const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)

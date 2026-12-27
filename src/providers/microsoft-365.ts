@@ -11,7 +11,7 @@ export const MICROSOFT_365_STATUS_URL = 'https://status.cloud.microsoft/api/post
 export const MICROSOFT_365_STATUS_PAGE_URL = 'https://status.cloud.microsoft/';
 
 const MICROSOFT_365_HQ_COORDS = {
-  latitude: 47.6740,
+  latitude: 47.674,
   longitude: -122.1215,
   uncertaintyKm: 25,
 };
@@ -52,8 +52,8 @@ export function parseMicrosoft365Status(
     return [];
   }
 
-  const entries = payload.filter(
-    (item): item is Microsoft365ServiceEntry => Boolean(item && typeof item === 'object'),
+  const entries = payload.filter((item): item is Microsoft365ServiceEntry =>
+    Boolean(item && typeof item === 'object'),
   );
   if (entries.length === 0) {
     return [];
@@ -64,7 +64,8 @@ export function parseMicrosoft365Status(
 
   let worstStatus: OutageStatus = 'up';
   let latestTimestamp = -Infinity;
-  const impacted: Array<{ entry: Microsoft365ServiceEntry; status: OutageStatus; name: string }> = [];
+  const impacted: Array<{ entry: Microsoft365ServiceEntry; status: OutageStatus; name: string }> =
+    [];
 
   for (const entry of entries) {
     const status = mapServiceStatus(entry);
@@ -91,7 +92,8 @@ export function parseMicrosoft365Status(
     description = `All monitored Microsoft 365 services (${entries.length}/${entries.length}) are operational.`;
   } else {
     const impactedNames = impacted.map((item) => item.name).join(', ');
-    const primary = impacted.find((item) => item.status === worstStatus)?.entry ?? impacted[0].entry;
+    const primary =
+      impacted.find((item) => item.status === worstStatus)?.entry ?? impacted[0].entry;
     const headline = (primary.Title ?? '').trim();
     const detail = (primary.Message ?? '').trim();
     const summaryParts = [`Impacted (${impacted.length}/${entries.length}): ${impactedNames}.`];

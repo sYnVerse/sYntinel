@@ -15,7 +15,8 @@ describe('fetchPublicFeeds TTFB measurement', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === SLACK_STATUS_URL) {
         now = 1042;
         return {
@@ -41,7 +42,8 @@ describe('fetchPublicFeeds TTFB measurement', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === AZURE_STATUS_FEED_URL) {
         now = 1055;
         return {
@@ -68,7 +70,8 @@ describe('fetchPublicFeeds TTFB measurement', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === AWS_CURRENT_EVENTS_URL) {
         now = 1067;
         return {
@@ -93,7 +96,8 @@ describe('fetchPublicFeeds TTFB measurement', () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === SLACK_STATUS_URL) {
         return new Response(JSON.stringify({ status: 'ok', active_incidents: [] }), {
           status: 200,

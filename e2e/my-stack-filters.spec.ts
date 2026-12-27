@@ -32,15 +32,25 @@ test.describe('My Stack watchlist, search, and multi-facet filters', () => {
     // Pin operational GitHub -> healthy banner
     await page.getByTestId('pin-service-simulated-github').click();
     await page.getByTestId('my-stack-toggle').click();
-    await expect(page.getByTestId('my-stack-banner')).toHaveAttribute('data-stack-state', 'healthy');
-    await expect(page.getByTestId('my-stack-banner')).toContainText('All 1 pinned service is operational');
+    await expect(page.getByTestId('my-stack-banner')).toHaveAttribute(
+      'data-stack-state',
+      'healthy',
+    );
+    await expect(page.getByTestId('my-stack-banner')).toContainText(
+      'All 1 pinned service is operational',
+    );
 
     // Pin down AWS -> impacted banner
     await page.getByTestId('my-stack-toggle').click();
     await page.getByTestId('pin-service-simulated-aws-us-east').click();
     await page.getByTestId('my-stack-toggle').click();
-    await expect(page.getByTestId('my-stack-banner')).toHaveAttribute('data-stack-state', 'impacted');
-    await expect(page.getByTestId('my-stack-banner')).toContainText('1 of 2 pinned services impacted');
+    await expect(page.getByTestId('my-stack-banner')).toHaveAttribute(
+      'data-stack-state',
+      'impacted',
+    );
+    await expect(page.getByTestId('my-stack-banner')).toContainText(
+      '1 of 2 pinned services impacted',
+    );
 
     // Reload verifies localStorage persistence
     await page.reload();

@@ -17,13 +17,13 @@
   min-width: 0;
 }
 
-.focus-incident-banner[data-status="degraded"] {
+.focus-incident-banner[data-status='degraded'] {
   border-color: rgba(245, 158, 11, 0.34);
   border-left-color: var(--color-status-degraded);
   background: rgba(245, 158, 11, 0.08);
 }
 
-.focus-incident-banner[data-status="down"] {
+.focus-incident-banner[data-status='down'] {
   border-color: rgba(239, 68, 68, 0.36);
   border-left-color: var(--color-status-down);
   background: rgba(239, 68, 68, 0.09);
@@ -51,11 +51,11 @@
   flex-shrink: 0;
 }
 
-.focus-incident-banner[data-status="degraded"] .focus-incident-banner__dot {
+.focus-incident-banner[data-status='degraded'] .focus-incident-banner__dot {
   background: var(--color-status-degraded);
 }
 
-.focus-incident-banner[data-status="down"] .focus-incident-banner__dot {
+.focus-incident-banner[data-status='down'] .focus-incident-banner__dot {
   background: var(--color-status-down);
 }
 
@@ -68,11 +68,11 @@
   color: var(--color-status-up-light);
 }
 
-.focus-incident-banner[data-status="degraded"] .focus-incident-banner__label {
+.focus-incident-banner[data-status='degraded'] .focus-incident-banner__label {
   color: var(--color-status-degraded-light);
 }
 
-.focus-incident-banner[data-status="down"] .focus-incident-banner__label {
+.focus-incident-banner[data-status='down'] .focus-incident-banner__label {
   color: var(--color-status-down-light);
 }
 

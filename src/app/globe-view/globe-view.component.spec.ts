@@ -30,13 +30,20 @@ function makeDto(overrides: Partial<OutageDto> = {}): OutageDto {
 type GlobeViewInternals = {
   alive: boolean;
   globe: unknown;
-  borderPaths: Array<{ kind: 'border'; pnts: [number, number][]; style: 'base' | 'glow1' | 'glow2' }> | null;
+  borderPaths: Array<{
+    kind: 'border';
+    pnts: [number, number][];
+    style: 'base' | 'glow1' | 'glow2';
+  }> | null;
   countryFeatures: unknown[] | null;
   outagePoints: GlobeOutagePoint[];
   preloadGlobeAssets(): Promise<unknown>;
   fetchAndApplyOutages(isInitial: boolean): Promise<void>;
   latencyToPointAltitude(latencyMs: number): number;
-  applyOutageMarkerAppearance(mat: THREE.MeshLambertMaterial, d: OutageDto & { markerId: string; kind: 'outage' }): void;
+  applyOutageMarkerAppearance(
+    mat: THREE.MeshLambertMaterial,
+    d: OutageDto & { markerId: string; kind: 'outage' },
+  ): void;
   hoveredMarkerId: string | null;
   syncNetworkLayers(): void;
   handleCustomLayerHover(point: object | null | undefined): void;
@@ -82,31 +89,43 @@ function createGlobeMock() {
     });
   };
 
-  chainable('polygonsData', (d) => { state.polygons = d as unknown[]; });
+  chainable('polygonsData', (d) => {
+    state.polygons = d as unknown[];
+  });
   chainable('polygonAltitude');
   chainable('polygonCapColor');
   chainable('polygonSideColor');
   chainable('polygonStrokeColor');
   chainable('polygonsTransitionDuration');
-  chainable('pathsData', (d) => { state.paths = d as unknown[]; });
+  chainable('pathsData', (d) => {
+    state.paths = d as unknown[];
+  });
   chainable('pathPoints');
   chainable('pathPointLat');
   chainable('pathPointLng');
   chainable('pathPointAlt');
   chainable('pathStroke');
   chainable('pathColor');
-  chainable('pathLabel', (fn) => { state.pathLabel = fn as (d: object) => string; });
+  chainable('pathLabel', (fn) => {
+    state.pathLabel = fn as (d: object) => string;
+  });
   chainable('pathResolution');
   chainable('pathTransitionDuration');
-  chainable('pointsData', (d) => { state.points = d as unknown[]; });
+  chainable('pointsData', (d) => {
+    state.points = d as unknown[];
+  });
   chainable('pointLat');
   chainable('pointLng');
   chainable('pointAltitude');
   chainable('pointRadius');
   chainable('pointColor');
-  chainable('pointLabel', (fn) => { state.pointLabel = fn as (d: object) => string; });
+  chainable('pointLabel', (fn) => {
+    state.pointLabel = fn as (d: object) => string;
+  });
   chainable('pointsTransitionDuration');
-  chainable('arcsData', (d) => { state.arcs = d as unknown[]; });
+  chainable('arcsData', (d) => {
+    state.arcs = d as unknown[];
+  });
   chainable('arcStartLat');
   chainable('arcStartLng');
   chainable('arcEndLat');
@@ -117,7 +136,9 @@ function createGlobeMock() {
   chainable('arcDashLength');
   chainable('arcDashGap');
   chainable('arcDashAnimateTime');
-  chainable('arcLabel', (fn) => { state.arcLabel = fn as (d: object) => string; });
+  chainable('arcLabel', (fn) => {
+    state.arcLabel = fn as (d: object) => string;
+  });
   chainable('arcsTransitionDuration');
   chainable('customLayerData');
   chainable('backgroundColor');
@@ -305,8 +326,16 @@ describe('GlobeViewComponent', () => {
     const internals = component as unknown as GlobeViewInternals;
     const mat = new THREE.MeshLambertMaterial();
 
-    const downPt = { ...makeDto({ id: 'd', status: 'down' }), markerId: 'd', kind: 'outage' as const };
-    const degPt = { ...makeDto({ id: 'g', status: 'degraded' }), markerId: 'g', kind: 'outage' as const };
+    const downPt = {
+      ...makeDto({ id: 'd', status: 'down' }),
+      markerId: 'd',
+      kind: 'outage' as const,
+    };
+    const degPt = {
+      ...makeDto({ id: 'g', status: 'degraded' }),
+      markerId: 'g',
+      kind: 'outage' as const,
+    };
     const upPt = { ...makeDto({ id: 'u', status: 'up' }), markerId: 'u', kind: 'outage' as const };
 
     internals.applyOutageMarkerAppearance(mat, downPt);
@@ -346,13 +375,26 @@ describe('GlobeViewComponent', () => {
     const internals = component as unknown as GlobeViewInternals;
     const { mock, state } = createGlobeMock();
     internals.globe = mock;
-    internals.countryFeatures = [{ properties: { ISO_A2: 'US' }, geometry: { type: 'Polygon', coordinates: [] } }];
+    internals.countryFeatures = [
+      { properties: { ISO_A2: 'US' }, geometry: { type: 'Polygon', coordinates: [] } },
+    ];
     const borders = [
-      { kind: 'border' as const, pnts: [[25, -125], [49, -67]] as [number, number][], style: 'base' as const },
+      {
+        kind: 'border' as const,
+        pnts: [
+          [25, -125],
+          [49, -67],
+        ] as [number, number][],
+        style: 'base' as const,
+      },
     ];
     internals.borderPaths = borders;
 
-    component.networkLayers = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: true };
+    component.networkLayers = {
+      blastRadiusArcs: false,
+      cloudRegionsIxps: false,
+      submarineCables: true,
+    };
     component.ngOnChanges({
       networkLayers: new SimpleChange(undefined, component.networkLayers, false),
     });
@@ -366,7 +408,11 @@ describe('GlobeViewComponent', () => {
     expect(state.pathLabel?.(cableItem)).toContain(cableItem.name);
 
     // Turning cables off must preserve borderPaths
-    component.networkLayers = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: false };
+    component.networkLayers = {
+      blastRadiusArcs: false,
+      cloudRegionsIxps: false,
+      submarineCables: false,
+    };
     component.ngOnChanges({
       networkLayers: new SimpleChange(undefined, component.networkLayers, false),
     });
@@ -379,11 +425,40 @@ describe('GlobeViewComponent', () => {
     const { mock, state } = createGlobeMock();
     internals.globe = mock;
     internals.borderPaths = [
-      { kind: 'border', pnts: [[25, -125], [49, -67]], style: 'base' },
+      {
+        kind: 'border',
+        pnts: [
+          [25, -125],
+          [49, -67],
+        ],
+        style: 'base',
+      },
     ];
     internals.outagePoints = [
-      { ...makeDto({ id: 'aws', service: 'aws', title: 'AWS <Core>', status: 'down', latitude: 38.03, longitude: -78.5 }), markerId: 'aws', kind: 'outage' },
-      { ...makeDto({ id: 'vercel', service: 'vercel', title: 'Vercel', status: 'degraded', latitude: 52.52, longitude: 13.4 }), markerId: 'vercel', kind: 'outage' },
+      {
+        ...makeDto({
+          id: 'aws',
+          service: 'aws',
+          title: 'AWS <Core>',
+          status: 'down',
+          latitude: 38.03,
+          longitude: -78.5,
+        }),
+        markerId: 'aws',
+        kind: 'outage',
+      },
+      {
+        ...makeDto({
+          id: 'vercel',
+          service: 'vercel',
+          title: 'Vercel',
+          status: 'degraded',
+          latitude: 52.52,
+          longitude: 13.4,
+        }),
+        markerId: 'vercel',
+        kind: 'outage',
+      },
     ];
 
     component.networkLayers = {
@@ -463,17 +538,27 @@ describe('GlobeViewComponent', () => {
   });
 
   it('classifies software vs hardware WebGL renderer strings accurately', () => {
-    expect(isSoftwareWebGlRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)')).toBe(true);
+    expect(
+      isSoftwareWebGlRenderer(
+        'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
+      ),
+    ).toBe(true);
     expect(isSoftwareWebGlRenderer('Google SwiftShader')).toBe(true);
     expect(isSoftwareWebGlRenderer('Microsoft Basic Render Driver')).toBe(true);
-    expect(isSoftwareWebGlRenderer('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11, D3D11)')).toBe(true);
+    expect(
+      isSoftwareWebGlRenderer('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11, D3D11)'),
+    ).toBe(true);
     expect(isSoftwareWebGlRenderer('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(true);
     expect(isSoftwareWebGlRenderer('Mesa Software Rasterizer')).toBe(true);
     expect(isSoftwareWebGlRenderer('SOFTWARE')).toBe(true);
 
     expect(isSoftwareWebGlRenderer(null)).toBe(false);
     expect(isSoftwareWebGlRenderer('')).toBe(false);
-    expect(isSoftwareWebGlRenderer('ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe(false);
+    expect(
+      isSoftwareWebGlRenderer(
+        'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      ),
+    ).toBe(false);
     expect(isSoftwareWebGlRenderer('Apple M3')).toBe(false);
     expect(isSoftwareWebGlRenderer('Intel(R) Iris(R) Xe Graphics')).toBe(false);
   });
@@ -641,10 +726,12 @@ describe('GlobeViewComponent', () => {
     const origRaf = globalThis.requestAnimationFrame;
     const origCancelRaf = globalThis.cancelAnimationFrame;
     const rafQueue: FrameRequestCallback[] = [];
-    globalThis.requestAnimationFrame = vi.fn<(...args: any[]) => any>((cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
+    globalThis.requestAnimationFrame = vi.fn<(...args: any[]) => any>(
+      (cb: FrameRequestCallback) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      },
+    );
     globalThis.cancelAnimationFrame = vi.fn<(...args: unknown[]) => unknown>();
 
     try {

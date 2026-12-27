@@ -46,13 +46,13 @@
   white-space: nowrap;
 }
 
-.focus-card-mode-tag[data-history-mode="live"] {
+.focus-card-mode-tag[data-history-mode='live'] {
   color: var(--color-status-up-light);
   border-color: rgba(16, 185, 129, 0.45);
   background: rgba(16, 185, 129, 0.12);
 }
 
-.focus-card-mode-tag[data-history-mode="simulated"] {
+.focus-card-mode-tag[data-history-mode='simulated'] {
   color: var(--color-status-degraded-light);
   border-color: rgba(245, 158, 11, 0.35);
   background: rgba(245, 158, 11, 0.1);
@@ -202,19 +202,19 @@
   color: #cbd5e1;
 }
 
-.focus-status-pill[data-status="up"] {
+.focus-status-pill[data-status='up'] {
   border-color: rgba(16, 185, 129, 0.45);
   background: rgba(16, 185, 129, 0.14);
   color: var(--color-status-up-light);
 }
 
-.focus-status-pill[data-status="degraded"] {
+.focus-status-pill[data-status='degraded'] {
   border-color: rgba(245, 158, 11, 0.45);
   background: rgba(245, 158, 11, 0.14);
   color: var(--color-status-degraded-light);
 }
 
-.focus-status-pill[data-status="down"] {
+.focus-status-pill[data-status='down'] {
   border-color: rgba(239, 68, 68, 0.5);
   background: rgba(239, 68, 68, 0.15);
   color: var(--color-status-down-light);

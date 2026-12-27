@@ -80,25 +80,42 @@
           <!-- Metric Cards Grid -->
           <div class="monitor-metrics-grid">
             <div class="metric-card">
-              <span class="card-label">{{ regionalLatencyMetrics.length > 0 ? 'Feed TTFB' : 'Latency' }}</span>
-              <span class="card-value" [style.color]="outage.status === 'down' ? '#EF4444' : outage.status === 'degraded' ? '#F59E0B' : '#10B981'">
+              <span class="card-label">{{
+                regionalLatencyMetrics.length > 0 ? 'Feed TTFB' : 'Latency'
+              }}</span>
+              <span
+                class="card-value"
+                [style.color]="
+                  outage.status === 'down'
+                    ? '#EF4444'
+                    : outage.status === 'degraded'
+                      ? '#F59E0B'
+                      : '#10B981'
+                "
+              >
                 {{ outage.latencyMs | number }} ms
               </span>
             </div>
             <div class="metric-card">
               <span class="card-label">Active Probe</span>
               <span class="card-value card-value--small">
-                {{ outage.latitude | number:'1.2-2' }}, {{ outage.longitude | number:'1.2-2' }}
+                {{ outage.latitude | number: '1.2-2' }}, {{ outage.longitude | number: '1.2-2' }}
               </span>
             </div>
             <div class="metric-card">
               <span class="card-label">Provider</span>
-              <span class="card-value card-value--small">{{ isMyService(outage) ? 'MY SERVICES' : outage.platform.toUpperCase() + ' API' }}</span>
+              <span class="card-value card-value--small">{{
+                isMyService(outage) ? 'MY SERVICES' : outage.platform.toUpperCase() + ' API'
+              }}</span>
             </div>
           </div>
 
           @if (regionalLatencyMetrics.length > 0) {
-            <div class="regional-latency-panel" data-testid="sidebar-regional-latency" aria-label="Multi-region Globalping latency">
+            <div
+              class="regional-latency-panel"
+              data-testid="sidebar-regional-latency"
+              aria-label="Multi-region Globalping latency"
+            >
               <div class="regional-latency-header">
                 <span class="card-label">Regional Latency (Globalping)</span>
                 <span class="regional-latency-target">{{ regionalLatencyMetrics[0].target }}</span>
@@ -147,15 +164,21 @@
           <div class="incident-meta-grid">
             <div class="incident-meta-item">
               <span class="incident-meta-label">Region / Location</span>
-              <span class="incident-meta-value" data-testid="incident-region">{{ incidentRegionLabel }}</span>
+              <span class="incident-meta-value" data-testid="incident-region">{{
+                incidentRegionLabel
+              }}</span>
             </div>
             <div class="incident-meta-item">
               <span class="incident-meta-label">Started (UTC)</span>
-              <span class="incident-meta-value" data-testid="incident-started">{{ incidentStartedAtLabel }}</span>
+              <span class="incident-meta-value" data-testid="incident-started">{{
+                incidentStartedAtLabel
+              }}</span>
             </div>
             <div class="incident-meta-item">
               <span class="incident-meta-label">Elapsed Duration</span>
-              <span class="incident-meta-value" data-testid="incident-elapsed">{{ incidentElapsedLabel }}</span>
+              <span class="incident-meta-value" data-testid="incident-elapsed">{{
+                incidentElapsedLabel
+              }}</span>
             </div>
           </div>
 
@@ -180,7 +203,9 @@
                       <span class="incident-timeline-status">{{ upd.status.toUpperCase() }}</span>
                     }
                     @if (upd.timestamp) {
-                      <span class="incident-timeline-time">{{ formatTransitionTime(upd.timestamp) }} UTC</span>
+                      <span class="incident-timeline-time"
+                        >{{ formatTransitionTime(upd.timestamp) }} UTC</span
+                      >
                     }
                     <p class="incident-timeline-body">{{ upd.body }}</p>
                   </li>
@@ -198,9 +223,14 @@
                 @for (t of liveTransitions; track t.id ?? $index) {
                   <li class="history-transition-item">
                     <div class="history-transition-meta">
-                      <span class="history-transition-time">[UTC {{ formatTransitionTime(t.transitionedAt) }}]</span>
+                      <span class="history-transition-time"
+                        >[UTC {{ formatTransitionTime(t.transitionedAt) }}]</span
+                      >
                       <span class="history-transition-flow">
-                        <span class="history-status-pill" [attr.data-status]="t.previousStatus ?? 'unknown'">
+                        <span
+                          class="history-status-pill"
+                          [attr.data-status]="t.previousStatus ?? 'unknown'"
+                        >
                           {{ t.previousStatus ? t.previousStatus.toUpperCase() : 'INIT' }}
                         </span>
                         <span aria-hidden="true">→</span>
@@ -215,7 +245,9 @@
                 }
               </ul>
             } @else {
-              <p class="history-transitions-empty">No state changes recorded in the last 24 hours.</p>
+              <p class="history-transitions-empty">
+                No state changes recorded in the last 24 hours.
+              </p>
             }
           </div>
         }
@@ -223,7 +255,9 @@
     } @else {
       <div class="stream-detail-empty" role="status">
         <p class="stream-detail-empty__title">No Outage Selected</p>
-        <p class="stream-detail-empty__hint">Select a pulsing node from the list or the globe to audit status.</p>
+        <p class="stream-detail-empty__hint">
+          Select a pulsing node from the list or the globe to audit status.
+        </p>
       </div>
     }
   </div>
@@ -246,20 +280,37 @@
         outageSearchSectionExpanded ? '▼' : '▸'
       }}</span>
       <span class="stream-search-toggle-title">System Outages</span>
-      <span class="stream-search-toggle-summary" aria-live="polite">{{ outageSearchDockSummary }}</span>
+      <span class="stream-search-toggle-summary" aria-live="polite">{{
+        outageSearchDockSummary
+      }}</span>
     </button>
 
     @if (outageSearchSectionExpanded) {
-      <div id="outage-search-expanded" class="stream-search-expanded" role="region" aria-labelledby="outage-search-toggle">
+      <div
+        id="outage-search-expanded"
+        class="stream-search-expanded"
+        role="region"
+        aria-labelledby="outage-search-toggle"
+      >
         <div class="stream-search-dock-inner">
           @if (!dataLoaded) {
             <p class="stream-browse-empty">Checking system status…</p>
           } @else if (appMode === 'unavailable') {
-            <p class="stream-browse-empty">Outage API unreachable. Start the worker with <code>npx wrangler dev</code> or configure Pingdom/StatusGator secrets for production.</p>
+            <p class="stream-browse-empty">
+              Outage API unreachable. Start the worker with <code>npx wrangler dev</code> or
+              configure Pingdom/StatusGator secrets for production.
+            </p>
           } @else if (allOutages.length === 0) {
-            <p class="stream-browse-empty">All systems operational. No active incidents detected.</p>
+            <p class="stream-browse-empty">
+              All systems operational. No active incidents detected.
+            </p>
           } @else {
-            <div class="drawer-status-filter-bar" role="group" aria-label="Filter status (URL-synced)" data-testid="url-status-filter-bar">
+            <div
+              class="drawer-status-filter-bar"
+              role="group"
+              aria-label="Filter status (URL-synced)"
+              data-testid="url-status-filter-bar"
+            >
               @for (opt of drawerStatusFilterOptions; track opt.label) {
                 <button
                   type="button"
@@ -347,21 +398,32 @@
                   role="status"
                 >
                   @if (myStackSummary.state === 'empty') {
-                    No pinned services yet — click the star icon on any service to add it to My Stack.
+                    No pinned services yet — click the star icon on any service to add it to My
+                    Stack.
                   } @else if (myStackSummary.state === 'healthy') {
-                    All {{ myStackSummary.total }} pinned {{ myStackSummary.total === 1 ? 'service is' : 'services are' }} operational.
+                    All {{ myStackSummary.total }} pinned
+                    {{ myStackSummary.total === 1 ? 'service is' : 'services are' }} operational.
                   } @else {
-                    {{ myStackSummary.impacted }} of {{ myStackSummary.total }} pinned services impacted ({{ myStackSummary.down }} down, {{ myStackSummary.degraded }} degraded).
+                    {{ myStackSummary.impacted }} of {{ myStackSummary.total }} pinned services
+                    impacted ({{ myStackSummary.down }} down,
+                    {{ myStackSummary.degraded }} degraded).
                   }
                 </div>
               }
             </div>
 
             @if (filteredBrowseOutages.length === 0) {
-              <div class="stream-browse-empty sidebar-filtered-empty" data-testid="filtered-empty-state">
+              <div
+                class="stream-browse-empty sidebar-filtered-empty"
+                data-testid="filtered-empty-state"
+              >
                 <p>No services match your active filters.</p>
                 @if (filtersActive) {
-                  <button type="button" class="sidebar-clear-filters-btn" (click)="onClearAllFilters()">
+                  <button
+                    type="button"
+                    class="sidebar-clear-filters-btn"
+                    (click)="onClearAllFilters()"
+                  >
                     Clear filters
                   </button>
                 }
@@ -384,13 +446,22 @@
                         <div class="outage-browse-details">
                           <div class="outage-browse-row">
                             <span class="stream-browse-card-title">{{ s.title }}</span>
-                            <span class="outage-browse-status-dot" [attr.data-status]="s.status" aria-hidden="true"></span>
+                            <span
+                              class="outage-browse-status-dot"
+                              [attr.data-status]="s.status"
+                              aria-hidden="true"
+                            ></span>
                           </div>
                           <div class="outage-browse-row outage-browse-row--meta">
-                            <span class="outage-card-platform-tag" [attr.data-platform]="s.platform">
+                            <span
+                              class="outage-card-platform-tag"
+                              [attr.data-platform]="s.platform"
+                            >
                               {{ platformTagLabel(s) }}
                             </span>
-                            <span class="stream-browse-card-views">{{ s.latencyMs | number }} ms</span>
+                            <span class="stream-browse-card-views"
+                              >{{ s.latencyMs | number }} ms</span
+                            >
                             <span class="stream-browse-card-desc">{{ s.description }}</span>
                           </div>
                         </div>
@@ -432,15 +503,24 @@
       [attr.aria-controls]="simulatorSectionExpanded ? 'simulator-expanded' : null"
       id="simulator-toggle"
     >
-      <span class="radio-chevron" aria-hidden="true">{{ simulatorSectionExpanded ? '▼' : '▸' }}</span>
+      <span class="radio-chevron" aria-hidden="true">{{
+        simulatorSectionExpanded ? '▼' : '▸'
+      }}</span>
       <span class="radio-toggle-title">Outage Disaster Simulator</span>
       <span class="radio-toggle-summary" aria-live="polite">Trigger Event Presets</span>
     </button>
 
     @if (simulatorSectionExpanded) {
-      <div id="simulator-expanded" class="radio-expanded" role="region" aria-labelledby="simulator-toggle">
+      <div
+        id="simulator-expanded"
+        class="radio-expanded"
+        role="region"
+        aria-labelledby="simulator-toggle"
+      >
         <div class="simulator-panel-inner">
-          <p class="simulator-intro">Override backend state and trigger simulated outage scenarios globally:</p>
+          <p class="simulator-intro">
+            Override backend state and trigger simulated outage scenarios globally:
+          </p>
           <div class="simulator-presets-grid">
             <button
               type="button"
@@ -448,7 +528,7 @@
               [class.simulator-btn--active]="currentSimulation === 'none'"
               (click)="triggerSimulation('none')"
             >
-              <span class="sim-btn-indicator" style="background-color: #10B981;"></span>
+              <span class="sim-btn-indicator" style="background-color: #10b981"></span>
               Normal Simulation
             </button>
             <button
@@ -457,7 +537,7 @@
               [class.simulator-btn--active]="currentSimulation === 'solar-flare'"
               (click)="triggerSimulation('solar-flare')"
             >
-              <span class="sim-btn-indicator" style="background-color: #EF4444;"></span>
+              <span class="sim-btn-indicator" style="background-color: #ef4444"></span>
               Solar Flare (Global Collapse)
             </button>
             <button
@@ -466,7 +546,7 @@
               [class.simulator-btn--active]="currentSimulation === 'global-dns'"
               (click)="triggerSimulation('global-dns')"
             >
-              <span class="sim-btn-indicator" style="background-color: #3B82F6;"></span>
+              <span class="sim-btn-indicator" style="background-color: #3b82f6"></span>
               DNS Backbone Collapsed
             </button>
             <button
@@ -475,7 +555,7 @@
               [class.simulator-btn--active]="currentSimulation === 'aws-collapse'"
               (click)="triggerSimulation('aws-collapse')"
             >
-              <span class="sim-btn-indicator" style="background-color: #F59E0B;"></span>
+              <span class="sim-btn-indicator" style="background-color: #f59e0b"></span>
               AWS Cloud Core Outage
             </button>
           </div>

@@ -1,9 +1,6 @@
 import * as Sentry from '@sentry/cloudflare';
 import type { OutageDto } from './app/outage.models';
-import {
-  geolocateFromText,
-  applyJitter,
-} from './geolocation';
+import { geolocateFromText, applyJitter } from './geolocation';
 import { getLogoForName, getThumbnailUrl, statusToColor } from './providers/icons';
 import { fetchPublicFeeds } from './providers/public-feeds';
 import { fetchCustomProbes } from './providers/custom-probes';
@@ -126,17 +123,105 @@ function resolveMonitoringCredentials(env: Env): {
 }
 
 const MOCK_SERVICES = [
-  { id: 'github', name: 'GitHub', service: 'github', baseLat: 37.7749, baseLng: -122.4194, link: 'https://www.githubstatus.com', logo: 'github' },
-  { id: 'slack', name: 'Slack', service: 'slack', baseLat: 51.5074, baseLng: -0.1278, link: 'https://status.slack.com', logo: 'slack' },
-  { id: 'aws-us-east', name: 'AWS us-east-1', service: 'aws', baseLat: 38.0336, baseLng: -78.5080, link: 'https://health.aws.amazon.com', logo: 'amazonaws' },
-  { id: 'aws-eu-west', name: 'AWS eu-west-1', service: 'aws', baseLat: 53.3498, baseLng: -6.2603, link: 'https://health.aws.amazon.com', logo: 'amazonaws' },
-  { id: 'aws-ap-ne', name: 'AWS ap-northeast-1', service: 'aws', baseLat: 35.6762, baseLng: 139.6503, link: 'https://health.aws.amazon.com', logo: 'amazonaws' },
-  { id: 'cloudflare-frankfurt', name: 'Cloudflare (FRA)', service: 'cloudflare', baseLat: 50.1109, baseLng: 8.6821, link: 'https://www.cloudflarestatus.com', logo: 'cloudflare' },
-  { id: 'cloudflare-tokyo', name: 'Cloudflare (NRT)', service: 'cloudflare', baseLat: 35.7720, baseLng: 140.3929, link: 'https://www.cloudflarestatus.com', logo: 'cloudflare' },
-  { id: 'openai', name: 'OpenAI API', service: 'openai', baseLat: 37.7624, baseLng: -122.4348, link: 'https://status.openai.com', logo: 'openai' },
-  { id: 'zoom', name: 'Zoom Video', service: 'zoom', baseLat: 39.7392, baseLng: -104.9903, link: 'https://status.zoom.us', logo: 'zoom' },
-  { id: 'vercel', name: 'Vercel Edge', service: 'vercel', baseLat: 52.5200, baseLng: 13.4050, link: 'https://www.vercel-status.com', logo: 'vercel' },
-  { id: 'heroku', name: 'Heroku Cloud', service: 'heroku', baseLat: 44.0521, baseLng: -123.0868, link: 'https://status.heroku.com', logo: 'heroku' }
+  {
+    id: 'github',
+    name: 'GitHub',
+    service: 'github',
+    baseLat: 37.7749,
+    baseLng: -122.4194,
+    link: 'https://www.githubstatus.com',
+    logo: 'github',
+  },
+  {
+    id: 'slack',
+    name: 'Slack',
+    service: 'slack',
+    baseLat: 51.5074,
+    baseLng: -0.1278,
+    link: 'https://status.slack.com',
+    logo: 'slack',
+  },
+  {
+    id: 'aws-us-east',
+    name: 'AWS us-east-1',
+    service: 'aws',
+    baseLat: 38.0336,
+    baseLng: -78.508,
+    link: 'https://health.aws.amazon.com',
+    logo: 'amazonaws',
+  },
+  {
+    id: 'aws-eu-west',
+    name: 'AWS eu-west-1',
+    service: 'aws',
+    baseLat: 53.3498,
+    baseLng: -6.2603,
+    link: 'https://health.aws.amazon.com',
+    logo: 'amazonaws',
+  },
+  {
+    id: 'aws-ap-ne',
+    name: 'AWS ap-northeast-1',
+    service: 'aws',
+    baseLat: 35.6762,
+    baseLng: 139.6503,
+    link: 'https://health.aws.amazon.com',
+    logo: 'amazonaws',
+  },
+  {
+    id: 'cloudflare-frankfurt',
+    name: 'Cloudflare (FRA)',
+    service: 'cloudflare',
+    baseLat: 50.1109,
+    baseLng: 8.6821,
+    link: 'https://www.cloudflarestatus.com',
+    logo: 'cloudflare',
+  },
+  {
+    id: 'cloudflare-tokyo',
+    name: 'Cloudflare (NRT)',
+    service: 'cloudflare',
+    baseLat: 35.772,
+    baseLng: 140.3929,
+    link: 'https://www.cloudflarestatus.com',
+    logo: 'cloudflare',
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI API',
+    service: 'openai',
+    baseLat: 37.7624,
+    baseLng: -122.4348,
+    link: 'https://status.openai.com',
+    logo: 'openai',
+  },
+  {
+    id: 'zoom',
+    name: 'Zoom Video',
+    service: 'zoom',
+    baseLat: 39.7392,
+    baseLng: -104.9903,
+    link: 'https://status.zoom.us',
+    logo: 'zoom',
+  },
+  {
+    id: 'vercel',
+    name: 'Vercel Edge',
+    service: 'vercel',
+    baseLat: 52.52,
+    baseLng: 13.405,
+    link: 'https://www.vercel-status.com',
+    logo: 'vercel',
+  },
+  {
+    id: 'heroku',
+    name: 'Heroku Cloud',
+    service: 'heroku',
+    baseLat: 44.0521,
+    baseLng: -123.0868,
+    link: 'https://status.heroku.com',
+    logo: 'heroku',
+  },
 ];
 
 type MockService = (typeof MOCK_SERVICES)[number];
@@ -290,7 +375,9 @@ async function collectScheduledOutages(
   };
 }
 
-async function loadPreviousStatusesSafely(db: D1Database): Promise<Map<string, ServiceStatus> | null> {
+async function loadPreviousStatusesSafely(
+  db: D1Database,
+): Promise<Map<string, ServiceStatus> | null> {
   try {
     return await loadLatestStatusesMap(db);
   } catch (err) {
@@ -372,7 +459,10 @@ async function runScheduledIngestion(
 function addCorsHeaders(response: Response, origin: string, options?: { mcp?: boolean }): Response {
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.set('Access-Control-Allow-Methods', options?.mcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS');
+  headers.set(
+    'Access-Control-Allow-Methods',
+    options?.mcp ? 'GET, POST, DELETE, OPTIONS' : 'GET, POST, OPTIONS',
+  );
   headers.set(
     'Access-Control-Allow-Headers',
     options?.mcp
@@ -673,7 +763,11 @@ async function fetchLiveOutagesForIngestion(env: Env): Promise<OutageBatch | nul
   return null;
 }
 
-function buildUnknownBadgeResponse(customLabel: string | null, fallbackLabel: string, style: ReturnType<typeof normalizeBadgeStyle>): Response {
+function buildUnknownBadgeResponse(
+  customLabel: string | null,
+  fallbackLabel: string,
+  style: ReturnType<typeof normalizeBadgeStyle>,
+): Response {
   const svg = renderStatusBadgeSvg({
     label: sanitizeBadgeLabel(customLabel, fallbackLabel),
     status: 'unknown',
@@ -824,10 +918,7 @@ function scheduleCustomProbesRefresh(
   runInBackground(ctx, task);
 }
 
-async function fetchCachedCustomProbes(
-  env: Env,
-  ctx: ExecutionContext,
-): Promise<OutageDto[]> {
+async function fetchCachedCustomProbes(env: Env, ctx: ExecutionContext): Promise<OutageDto[]> {
   if (!env.CUSTOM_PROBES_JSON?.trim()) {
     return [];
   }
@@ -856,7 +947,10 @@ async function fetchCachedCustomProbes(
   return probes;
 }
 
-function mergeCustomProbesIntoResponse(response: Response, customProbes: OutageDto[]): Response | Promise<Response> {
+function mergeCustomProbesIntoResponse(
+  response: Response,
+  customProbes: OutageDto[],
+): Response | Promise<Response> {
   if (customProbes.length === 0) {
     return response;
   }
@@ -938,7 +1032,10 @@ interface PublicFeedsWarmSeedParams {
   customProbes: OutageDto[];
 }
 
-function scheduleWarmSeedFromCachedResponse(params: PublicFeedsWarmSeedParams, provider: string): void {
+function scheduleWarmSeedFromCachedResponse(
+  params: PublicFeedsWarmSeedParams,
+  provider: string,
+): void {
   if (!shouldCheckWarmSeed(params.env)) {
     return;
   }
@@ -1163,7 +1260,9 @@ function mapStatusGatorMonitor(monitor: any): OutageDto {
     id: `statusgator-${monitor.id}`,
     title: serviceName,
     description: resolveStatusGatorDescription(monitor, status, rawStatus),
-    link: firstNonEmpty(monitor.home_url, monitor.url, monitor.attributes?.home_url) ?? 'https://statusgator.com',
+    link:
+      firstNonEmpty(monitor.home_url, monitor.url, monitor.attributes?.home_url) ??
+      'https://statusgator.com',
     thumbnail: monitor.icon_url || getThumbnailUrl(logo, statusToColor(status)),
     latencyMs: latency,
     latitude: loc.latitude,
@@ -1223,7 +1322,11 @@ function simulateGlobalDns(item: MockService, seed: number, index: number): Simu
   };
 }
 
-function simulateAwsCollapse(item: MockService, seed: number, index: number): SimulatedState | null {
+function simulateAwsCollapse(
+  item: MockService,
+  seed: number,
+  index: number,
+): SimulatedState | null {
   if (!AWS_COLLAPSE_SERVICES.has(item.service)) {
     return null;
   }
@@ -1286,7 +1389,8 @@ function generateSimulatedOutages(disaster: string): OutageDto[] {
   return MOCK_SERVICES.map((item, index) => {
     const state = resolveSimulatedState(disaster, item, seed, index);
     const jittered = applyJitter(item.baseLat, item.baseLng, 80);
-    const color = state.status === 'down' ? 'EF4444' : state.status === 'degraded' ? 'F59E0B' : '10B981';
+    const color =
+      state.status === 'down' ? 'EF4444' : state.status === 'degraded' ? 'F59E0B' : '10B981';
 
     return {
       id: `simulated-${item.id}`,

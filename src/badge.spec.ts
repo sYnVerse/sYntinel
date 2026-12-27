@@ -35,7 +35,11 @@ function createMockBadgeDb(options: {
         throw options.shouldThrow;
       }
       if (sql.includes('COUNT(*)')) {
-        return (options.globalRow ?? { total: 0, down_count: 0, degraded_count: 0 }) as unknown as T;
+        return (options.globalRow ?? {
+          total: 0,
+          down_count: 0,
+          degraded_count: 0,
+        }) as unknown as T;
       }
       if (sql.includes('WHERE service_id = ?')) {
         const rawId = bound[0];
@@ -143,10 +147,26 @@ describe('SVG status badges (src/badge.ts & /api/badge/:service.svg)', () => {
       expectedColor: string;
       expectedText: string;
     }> = [
-      { row: { total: 8, down_count: 0, degraded_count: 0 }, expectedColor: '#10b981', expectedText: 'operational' },
-      { row: { total: 8, down_count: 0, degraded_count: 3 }, expectedColor: '#f59e0b', expectedText: '3 degraded' },
-      { row: { total: 8, down_count: 1, degraded_count: 2 }, expectedColor: '#ef4444', expectedText: '1 down' },
-      { row: { total: 0, down_count: 0, degraded_count: 0 }, expectedColor: '#64748b', expectedText: 'no data' },
+      {
+        row: { total: 8, down_count: 0, degraded_count: 0 },
+        expectedColor: '#10b981',
+        expectedText: 'operational',
+      },
+      {
+        row: { total: 8, down_count: 0, degraded_count: 3 },
+        expectedColor: '#f59e0b',
+        expectedText: '3 degraded',
+      },
+      {
+        row: { total: 8, down_count: 1, degraded_count: 2 },
+        expectedColor: '#ef4444',
+        expectedText: '1 down',
+      },
+      {
+        row: { total: 0, down_count: 0, degraded_count: 0 },
+        expectedColor: '#64748b',
+        expectedText: 'no data',
+      },
     ];
 
     for (const tc of cases) {
@@ -197,12 +217,20 @@ describe('SVG status badges (src/badge.ts & /api/badge/:service.svg)', () => {
     expect(await noDbRes.text()).toContain('#64748b');
 
     const { db: throwingDb } = createMockBadgeDb({ shouldThrow: new Error('D1 read failure') });
-    const errRes = await worker.fetch(makeRequest('/api/badge/global.svg'), { DB: throwingDb }, dummyCtx);
+    const errRes = await worker.fetch(
+      makeRequest('/api/badge/global.svg'),
+      { DB: throwingDb },
+      dummyCtx,
+    );
     expect(errRes.status).toBe(200);
     expect(await errRes.text()).toContain('unknown');
     expect(consoleErrorSpy).toHaveBeenCalled();
 
-    const badUriRes = await worker.fetch(makeRequest('/api/badge/%E0%A4%A.svg'), { DB: db }, dummyCtx);
+    const badUriRes = await worker.fetch(
+      makeRequest('/api/badge/%E0%A4%A.svg'),
+      { DB: db },
+      dummyCtx,
+    );
     expect(badUriRes.status).toBe(200);
     expect(await badUriRes.text()).toContain('unknown');
   });

@@ -11,7 +11,13 @@
 
   <span
     class="metric-value"
-    [style.color]="dashboardStatus === 'down' ? '#EF4444' : dashboardStatus === 'degraded' ? '#F59E0B' : '#10B981'"
+    [style.color]="
+      dashboardStatus === 'down'
+        ? '#EF4444'
+        : dashboardStatus === 'degraded'
+          ? '#F59E0B'
+          : '#10B981'
+    "
   >
     {{ primaryLatencyMs | number }} ms
   </span>
@@ -25,7 +31,9 @@
     class="metric-chart-sim"
     [attr.data-history-mode]="hasLiveHistory ? 'live' : 'simulated'"
     role="img"
-    [attr.aria-label]="hasLiveHistory ? ('Latency chart over ' + timeframeBadgeLabel) : 'Simulated latency chart'"
+    [attr.aria-label]="
+      hasLiveHistory ? 'Latency chart over ' + timeframeBadgeLabel : 'Simulated latency chart'
+    "
   >
     @for (bar of latencyBars; track $index) {
       <div

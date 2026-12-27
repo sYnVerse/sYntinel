@@ -49,9 +49,7 @@ describe('HistoryService', () => {
       uptimePercent: 100,
       totalSamples: 21,
     };
-    fetchSpy.mockResolvedValueOnce(
-      new Response(JSON.stringify(refreshedPayload), { status: 200 }),
-    );
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(refreshedPayload), { status: 200 }));
     const bypassed = await service.fetchHistory({
       serviceId: 'github',
       hours: 24,

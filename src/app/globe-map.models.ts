@@ -9,4 +9,3 @@ export function isGlobeOutageMapPoint(p: GlobeMapPoint): p is GlobeOutagePoint {
 export function mapPointMarkerId(p: GlobeMapPoint): string {
   return p.markerId;
 }
-

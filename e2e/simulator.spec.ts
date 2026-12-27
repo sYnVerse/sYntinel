@@ -62,7 +62,9 @@ test.describe('Disaster Simulator workflows', () => {
     await expect(dialog.locator('.desc')).toContainText('Solar storm magnetic interference');
     await expect(dialog.locator('.stream-search-toggle-summary')).toHaveText('5 active incidents');
     await expect(page.locator('.app-mode-badge')).toHaveAttribute('title', /Override active/);
-    await expect(dialog.locator('.sidebar-mode-banner')).toContainText('Disaster preset override active');
+    await expect(dialog.locator('.sidebar-mode-banner')).toContainText(
+      'Disaster preset override active',
+    );
 
     // 2. Trigger DNS Backbone Collapsed -> GitHub becomes DEGRADED
     await dnsBtn.click();
@@ -80,7 +82,9 @@ test.describe('Disaster Simulator workflows', () => {
     await normalBtn.click();
     await expect(normalBtn).toHaveClass(/simulator-btn--active/);
     await expect(page.locator('.app-mode-badge')).toHaveAttribute('title', /Simulated Sandbox/);
-    await expect(dialog.locator('.sidebar-mode-banner')).toContainText('Running in simulated sandbox mode');
+    await expect(dialog.locator('.sidebar-mode-banner')).toContainText(
+      'Running in simulated sandbox mode',
+    );
 
     expect(requestedSimulates).toEqual(
       expect.arrayContaining(['none', 'solar-flare', 'global-dns', 'aws-collapse']),

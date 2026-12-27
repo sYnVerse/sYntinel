@@ -45,9 +45,18 @@ test.describe('Network-engineer globe layers control', () => {
     await expect(layersBtn.locator('.layers-toggle-btn__badge')).toHaveCount(0);
 
     await layersBtn.click();
-    await expect(page.getByRole('switch', { name: /Blast-Radius Arcs/ })).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByRole('switch', { name: /Cloud Regions & IXPs/ })).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByRole('switch', { name: /Submarine Cables/ })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('switch', { name: /Blast-Radius Arcs/ })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await expect(page.getByRole('switch', { name: /Cloud Regions & IXPs/ })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await expect(page.getByRole('switch', { name: /Submarine Cables/ })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
 
     // Toggle two layers back on
     await popover.getByRole('switch', { name: /Blast-Radius Arcs/ }).click();

@@ -37,7 +37,10 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
     await expect(dialog.locator('.monitor-radar-section')).toHaveAttribute('data-status', 'down');
     await expect(dialog.locator('.status-value')).toHaveText('DOWN');
     await expect(dialog.locator('.timeline-cell')).toHaveCount(30);
-    await expect(dialog.locator('.timeline-cell').last()).toHaveAttribute('data-cell-status', 'down');
+    await expect(dialog.locator('.timeline-cell').last()).toHaveAttribute(
+      'data-cell-status',
+      'down',
+    );
     await expect(dialog).toContainText('4,250 ms');
     await expect(dialog).toContainText('38.03, -78.51');
     await expect(dialog).toContainText('SIMULATED API');
@@ -69,7 +72,9 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
     await expect(dialog.locator('.timeline-header')).toContainText('Degraded Performance');
   });
 
-  test('collapses and expands System Outages section with accurate ARIA state', async ({ page }) => {
+  test('collapses and expands System Outages section with accurate ARIA state', async ({
+    page,
+  }) => {
     await setupAppRoutes(page, { outages: NORMAL_OUTAGES });
     await page.goto('/');
 
@@ -97,8 +102,12 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
 
     await page.getByRole('button', { name: 'Open outage search' }).click();
     const dialog = page.getByRole('dialog', { name: 'Outage details' });
-    await expect(dialog.locator('.stream-search-toggle-summary')).toHaveText('All systems operational');
-    await expect(dialog.locator('.stream-browse-empty')).toContainText('No active incidents detected');
+    await expect(dialog.locator('.stream-search-toggle-summary')).toHaveText(
+      'All systems operational',
+    );
+    await expect(dialog.locator('.stream-browse-empty')).toContainText(
+      'No active incidents detected',
+    );
   });
 
   test('shows unreachable message inside sidebar when API fails', async ({ page }) => {
@@ -108,7 +117,10 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
 
     await page.getByRole('button', { name: 'Open outage search' }).click();
     const dialog = page.getByRole('dialog', { name: 'Outage details' });
-    await expect(dialog.locator('.sidebar-mode-banner')).toHaveAttribute('data-mode', 'unavailable');
+    await expect(dialog.locator('.sidebar-mode-banner')).toHaveAttribute(
+      'data-mode',
+      'unavailable',
+    );
     await expect(dialog.locator('.stream-browse-empty')).toContainText('Outage API unreachable');
   });
 
@@ -121,9 +133,7 @@ test.describe('Outage sidebar browsing, selection, and URL sync', () => {
     await expect(panel).toHaveClass(/panel--open/);
     // Wait for the 380ms slide-in transform transition to finish so the resize edge is at its resting position.
     await expect
-      .poll(async () =>
-        panel.evaluate((el) => getComputedStyle(el).transform),
-      )
+      .poll(async () => panel.evaluate((el) => getComputedStyle(el).transform))
       .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
 
     const initialBox = await panel.boundingBox();

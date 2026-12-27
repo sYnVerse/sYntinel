@@ -19,8 +19,12 @@ describe('parseStatuspageSummary', () => {
     expect(slugs.has('expo')).toBe(true);
     expect(slugs.has('stripe')).toBe(false);
     expect(slugs.has('datadog')).toBe(false);
-    expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'anthropic')?.statusPageUrl).toBe('https://status.claude.com');
-    expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'zoom')?.statusPageUrl).toBe('https://www.zoomstatus.com');
+    expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'anthropic')?.statusPageUrl).toBe(
+      'https://status.claude.com',
+    );
+    expect(STATUSPAGE_PROVIDERS.find((p) => p.slug === 'zoom')?.statusPageUrl).toBe(
+      'https://www.zoomstatus.com',
+    );
     for (const provider of STATUSPAGE_PROVIDERS) {
       expect(provider.summaryUrl.startsWith('https://')).toBe(true);
       expect(provider.summaryUrl.endsWith('/api/v2/summary.json')).toBe(true);
@@ -37,7 +41,11 @@ describe('parseStatuspageSummary', () => {
     ];
 
     for (const [indicator, expected] of cases) {
-      const dto = parseStatuspageSummary(github, { status: { indicator, description: indicator } }, 123.4);
+      const dto = parseStatuspageSummary(
+        github,
+        { status: { indicator, description: indicator } },
+        123.4,
+      );
       expect(dto.status).toBe(expected);
       expect(dto.latencyMs).toBe(123);
       expect(dto.platform).toBe('statuspage');
@@ -163,10 +171,16 @@ describe('parseStatuspageSummary', () => {
     expect(getLogoForName('Twilio SMS')).toBe('twilio');
     expect(getLogoForName('IODA BGP')).toBe('ioda');
 
-    expect(getThumbnailUrl('twilio', '10B981')).toContain('thesvg@main/public/icons/twilio/default.svg');
+    expect(getThumbnailUrl('twilio', '10B981')).toContain(
+      'thesvg@main/public/icons/twilio/default.svg',
+    );
     expect(getThumbnailUrl('ioda', 'EF4444').startsWith('data:image/svg+xml,')).toBe(true);
-    expect(getThumbnailUrl('anthropic', 'F59E0B')).toBe('https://cdn.simpleicons.org/anthropic/F59E0B');
-    expect(getThumbnailUrl('digitalocean', '10B981')).toBe('https://cdn.simpleicons.org/digitalocean/10B981');
+    expect(getThumbnailUrl('anthropic', 'F59E0B')).toBe(
+      'https://cdn.simpleicons.org/anthropic/F59E0B',
+    );
+    expect(getThumbnailUrl('digitalocean', '10B981')).toBe(
+      'https://cdn.simpleicons.org/digitalocean/10B981',
+    );
     expect(getThumbnailUrl('figma', '10B981')).toBe('https://cdn.simpleicons.org/figma/10B981');
   });
 });

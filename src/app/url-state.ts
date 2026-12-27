@@ -31,10 +31,7 @@ export function parseShareableUrlState(search: string): ShareableUrlState {
   };
 }
 
-export function applyShareableUrlState(
-  href: string,
-  state: ShareableUrlState,
-): string {
+export function applyShareableUrlState(href: string, state: ShareableUrlState): string {
   const url = new URL(href);
   if (state.serviceId) {
     url.searchParams.set('service', state.serviceId);
@@ -60,10 +57,7 @@ export function applyShareableUrlState(
   return url.toString();
 }
 
-export function formatElapsedDuration(
-  startedAtMs: number | undefined,
-  nowMs = Date.now(),
-): string {
+export function formatElapsedDuration(startedAtMs: number | undefined, nowMs = Date.now()): string {
   if (typeof startedAtMs !== 'number' || !Number.isFinite(startedAtMs)) {
     return 'Unknown';
   }
