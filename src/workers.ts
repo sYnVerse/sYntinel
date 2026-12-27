@@ -497,11 +497,11 @@ function scheduleWarmSeed(
 function isCacheEntryStale(response: Response, nowMs = Date.now()): boolean {
   const cachedAtRaw = response.headers.get(CACHED_AT_HEADER);
   if (!cachedAtRaw) {
-    return false;
+    return true;
   }
   const cachedAt = Number(cachedAtRaw);
   if (!Number.isFinite(cachedAt)) {
-    return false;
+    return true;
   }
   return nowMs - cachedAt > PUBLIC_FEEDS_CACHE_TTL_SECONDS * 1000;
 }
@@ -530,6 +530,12 @@ function buildPublicFeedsClientResponse(body: string): Response {
 }
 
 function toPublicFeedsClientResponse(response: Response): Response {
+  if (
+    !response.headers.has(CACHED_AT_HEADER) &&
+    response.headers.get('Cache-Control') === PUBLIC_FEEDS_CLIENT_CACHE_CONTROL
+  ) {
+    return response;
+  }
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', PUBLIC_FEEDS_CLIENT_CACHE_CONTROL);
   headers.delete(CACHED_AT_HEADER);

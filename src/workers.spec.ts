@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import worker, { type Env, type OutageDto } from './workers';
+import * as customProbes from './providers/custom-probes';
 import type { D1Database, D1PreparedStatement, D1Result } from './history';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
@@ -770,6 +771,147 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(storedProbesResponse.headers.get('X-sYntinel-Cached-At')).toBe(String(baseNow));
     });
 
+    it('catches background custom probes refresh failure cleanly without rejecting waitUntil', async () => {
+      const baseNow = Date.UTC(2026, 11, 27, 8, 20, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const customProbesJson = JSON.stringify([
+        { id: 'site', name: 'christran.io', url: 'https://christran.io' },
+      ]);
+      const freshFeeds = new Response(JSON.stringify([]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 10_000),
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const staleProbes: OutageDto[] = [
+        {
+          id: 'custom-site',
+          title: 'christran.io',
+          description: 'Still serving stale probe.',
+          link: 'https://christran.io',
+          thumbnail: 'data:image/svg+xml;base64,abc',
+          latencyMs: 40,
+          latitude: 30.2672,
+          longitude: -97.7431,
+          uncertaintyKm: 15,
+          platform: 'custom',
+          status: 'up',
+          service: 'custom',
+          category: 'My Services',
+          httpStatus: 200,
+          timestamp: baseNow - 90_000,
+        },
+      ];
+      const staleProbesResponse = new Response(JSON.stringify(staleProbes), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 90_000),
+        },
+      });
+      const matchMock = vi.fn(async (req: Request) =>
+        req.url.includes('custom-probes') ? staleProbesResponse.clone() : freshFeeds.clone(),
+      );
+      const putMock = vi.fn(async () => {});
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: matchMock, put: putMock } },
+      });
+      // probeCustomEndpoint intentionally catches fetch rejections and maps them to
+      // status: 'down', so spy on fetchCustomProbes to exercise the refresh catch path.
+      const fetchProbesSpy = vi
+        .spyOn(customProbes, 'fetchCustomProbes')
+        .mockRejectedValueOnce(new Error('probe refresh failed'));
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      const res = await worker.fetch(
+        makeRequest('/api/outages'),
+        { CUSTOM_PROBES_JSON: customProbesJson },
+        ctx,
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(staleProbes);
+      expect(waitUntilPromises).toHaveLength(2);
+      await expect(Promise.all(waitUntilPromises)).resolves.toBeDefined();
+      expect(fetchProbesSpy).toHaveBeenCalledTimes(1);
+      expect(putMock).not.toHaveBeenCalled();
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        'Custom probes background refresh failed:',
+        expect.any(Error),
+      );
+    });
+
+    it('treats cached public-feeds response missing X-sYntinel-Cached-At as stale and schedules background refresh', async () => {
+      const baseNow = Date.UTC(2026, 11, 27, 8, 25, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const legacyPayload: OutageDto[] = [
+        {
+          id: 'statuspage-github',
+          title: 'GitHub',
+          description: 'Legacy cached entry.',
+          link: 'https://www.githubstatus.com',
+          thumbnail: 'https://cdn.simpleicons.org/github/10B981',
+          latencyMs: 50,
+          latitude: 37.7749,
+          longitude: -122.4194,
+          uncertaintyKm: 80,
+          platform: 'statuspage',
+          status: 'up',
+          service: 'github',
+          timestamp: baseNow - 30_000,
+        },
+      ];
+      let storedResponse: Response = new Response(JSON.stringify(legacyPayload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=60',
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const matchMock = vi.fn(async () => storedResponse.clone());
+      const putMock = vi.fn(async (_req: Request, res: Response) => {
+        storedResponse = res;
+      });
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: matchMock, put: putMock } },
+      });
+      mockPublicFeedResponses();
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      const res = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=60, stale-while-revalidate=300');
+      expect(await res.json()).toEqual(legacyPayload);
+      expect(waitUntilPromises).toHaveLength(2);
+      await Promise.all(waitUntilPromises);
+
+      expect(putMock).toHaveBeenCalledTimes(1);
+      expect(storedResponse.headers.get('Cache-Control')).toBe('public, max-age=600');
+      expect(storedResponse.headers.get('X-sYntinel-Cached-At')).toBe(String(baseNow));
+    });
+
     it('falls back gracefully when caches.default match and put throw', async () => {
       mockPublicFeedResponses();
       Object.defineProperty(globalThis, 'caches', {
@@ -1210,6 +1352,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         status: 200,
         headers: {
           'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow),
           'X-sYntinel-Mode': 'live',
           'X-sYntinel-Provider': 'public-feeds',
         },
