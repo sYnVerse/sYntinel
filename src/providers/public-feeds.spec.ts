@@ -88,4 +88,23 @@ describe('fetchPublicFeeds TTFB measurement', () => {
     expect(outages.length).toBeGreaterThan(0);
     expect(outages[0].latencyMs).toBe(67);
   });
+
+  it('uses a 3000ms AbortSignal timeout for upstream feed fetches', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === SLACK_STATUS_URL) {
+        return new Response(JSON.stringify({ status: 'ok', active_incidents: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    await fetchPublicFeeds();
+    expect(timeoutSpy).toHaveBeenCalled();
+    expect(timeoutSpy.mock.calls.every(([ms]) => ms === 3000)).toBe(true);
+  });
 });

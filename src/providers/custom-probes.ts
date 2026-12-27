@@ -7,7 +7,7 @@ import {
   type OutageStatus,
 } from './icons';
 
-export const DEFAULT_PROBE_TIMEOUT_MS = 4000;
+export const DEFAULT_PROBE_TIMEOUT_MS = 3000;
 export const MIN_PROBE_TIMEOUT_MS = 1000;
 export const MAX_PROBE_TIMEOUT_MS = 10000;
 export const DEFAULT_PROBE_DEGRADED_LATENCY_MS = 1500;

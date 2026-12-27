@@ -50,6 +50,9 @@ export type { OutageDto } from './app/outage.models';
 const PUBLIC_FEEDS_CACHE_URL = 'https://syntinel.internal/api/outages/public-feeds';
 const CUSTOM_PROBES_CACHE_URL = 'https://syntinel.internal/api/outages/custom-probes';
 const PUBLIC_FEEDS_CACHE_TTL_SECONDS = 60;
+const PUBLIC_FEEDS_STALE_TTL_SECONDS = 600;
+const PUBLIC_FEEDS_CLIENT_CACHE_CONTROL = `public, max-age=${PUBLIC_FEEDS_CACHE_TTL_SECONDS}, stale-while-revalidate=300`;
+const CACHED_AT_HEADER = 'X-sYntinel-Cached-At';
 const HISTORY_CACHE_TTL_SECONDS = 60;
 const WARM_SEED_CHECK_INTERVAL_MS = 60 * 1000;
 const WARM_SEED_MIN_AGE_MS = 5 * 60 * 1000;
@@ -57,6 +60,8 @@ const STATUSGATOR_BASE_URL = 'https://statusgator.com/api/v3';
 const OPERATIONAL_DESCRIPTION = 'System operational. All health checks passing.';
 
 let lastWarmSeedCheckAt = 0;
+let publicFeedsRefreshInFlight: Promise<void> | null = null;
+let customProbesRefreshInFlight: Promise<void> | null = null;
 
 export interface ScheduledController {
   readonly scheduledTime: number;
@@ -489,6 +494,80 @@ function scheduleWarmSeed(
   runInBackground(ctx, runWarmSeedTask(env.DB, now, loadOutages, onCleanup));
 }
 
+function isCacheEntryStale(response: Response, nowMs = Date.now()): boolean {
+  const cachedAtRaw = response.headers.get(CACHED_AT_HEADER);
+  if (!cachedAtRaw) {
+    return true;
+  }
+  const cachedAt = Number(cachedAtRaw);
+  if (!Number.isFinite(cachedAt)) {
+    return true;
+  }
+  return nowMs - cachedAt > PUBLIC_FEEDS_CACHE_TTL_SECONDS * 1000;
+}
+
+function buildPublicFeedsCacheResponse(body: string, nowMs = Date.now()): Response {
+  return new Response(body, {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': `public, max-age=${PUBLIC_FEEDS_STALE_TTL_SECONDS}`,
+      [CACHED_AT_HEADER]: String(nowMs),
+      'X-sYntinel-Mode': 'live',
+      'X-sYntinel-Provider': 'public-feeds',
+    },
+  });
+}
+
+function buildPublicFeedsClientResponse(body: string): Response {
+  return new Response(body, {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': PUBLIC_FEEDS_CLIENT_CACHE_CONTROL,
+      'X-sYntinel-Mode': 'live',
+      'X-sYntinel-Provider': 'public-feeds',
+    },
+  });
+}
+
+function toPublicFeedsClientResponse(response: Response): Response {
+  if (
+    !response.headers.has(CACHED_AT_HEADER) &&
+    response.headers.get('Cache-Control') === PUBLIC_FEEDS_CLIENT_CACHE_CONTROL
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', PUBLIC_FEEDS_CLIENT_CACHE_CONTROL);
+  headers.delete(CACHED_AT_HEADER);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function schedulePublicFeedsRefresh(
+  cache: Cache | null,
+  cacheKey: Request,
+  ctx: ExecutionContext,
+): void {
+  if (!cache || publicFeedsRefreshInFlight) {
+    return;
+  }
+  const task = (async () => {
+    try {
+      const outages = await fetchPublicFeeds();
+      await cache.put(cacheKey, buildPublicFeedsCacheResponse(JSON.stringify(outages)));
+    } catch (err) {
+      console.warn('Public feeds background refresh failed:', err);
+    } finally {
+      publicFeedsRefreshInFlight = null;
+    }
+  })();
+  publicFeedsRefreshInFlight = task;
+  runInBackground(ctx, task);
+}
+
 async function fetchCachedPublicFeeds(
   ctx: ExecutionContext,
 ): Promise<{ response: Response; outages: OutageDto[] | null }> {
@@ -496,21 +575,22 @@ async function fetchCachedPublicFeeds(
   const cacheKey = new Request(PUBLIC_FEEDS_CACHE_URL, { method: 'GET' });
   const cached = await matchCacheEntry(cache, cacheKey, 'Public feeds');
   if (cached) {
+    if (isCacheEntryStale(cached)) {
+      schedulePublicFeedsRefresh(cache, cacheKey, ctx);
+    }
     return { response: cached, outages: null };
   }
 
   const outages = await fetchPublicFeeds();
-  const response = new Response(JSON.stringify(outages), {
-    headers: {
-      'Content-Type': 'application/json',
-      'Cache-Control': `public, max-age=${PUBLIC_FEEDS_CACHE_TTL_SECONDS}`,
-      'X-sYntinel-Mode': 'live',
-      'X-sYntinel-Provider': 'public-feeds',
-    },
+  const body = JSON.stringify(outages);
+  storeCacheEntry({
+    cache,
+    cacheKey,
+    response: buildPublicFeedsCacheResponse(body),
+    ctx,
+    label: 'Public feeds',
   });
-
-  storeCacheEntry({ cache, cacheKey, response: response.clone(), ctx, label: 'Public feeds' });
-  return { response, outages };
+  return { response: buildPublicFeedsClientResponse(body), outages };
 }
 
 function buildJsonResponse(
@@ -709,6 +789,41 @@ async function readCachedProbes(cached: Response | undefined): Promise<OutageDto
   }
 }
 
+function buildCustomProbesCacheResponse(probes: OutageDto[], nowMs = Date.now()): Response {
+  return new Response(JSON.stringify(probes), {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': `public, max-age=${PUBLIC_FEEDS_STALE_TTL_SECONDS}`,
+      [CACHED_AT_HEADER]: String(nowMs),
+    },
+  });
+}
+
+function scheduleCustomProbesRefresh(
+  cache: Cache | null,
+  cacheKey: Request,
+  rawConfig: string | undefined,
+  ctx: ExecutionContext,
+): void {
+  if (!cache || customProbesRefreshInFlight) {
+    return;
+  }
+  const task = (async () => {
+    try {
+      const probes = await fetchCustomProbes(rawConfig);
+      if (probes.length > 0) {
+        await cache.put(cacheKey, buildCustomProbesCacheResponse(probes));
+      }
+    } catch (err) {
+      console.warn('Custom probes background refresh failed:', err);
+    } finally {
+      customProbesRefreshInFlight = null;
+    }
+  })();
+  customProbesRefreshInFlight = task;
+  runInBackground(ctx, task);
+}
+
 async function fetchCachedCustomProbes(
   env: Env,
   ctx: ExecutionContext,
@@ -719,20 +834,24 @@ async function fetchCachedCustomProbes(
   const cache = getDefaultCache();
   const cacheKey = new Request(CUSTOM_PROBES_CACHE_URL, { method: 'GET' });
   const cached = await matchCacheEntry(cache, cacheKey, 'Custom probes');
+  const stale = cached ? isCacheEntryStale(cached) : false;
   const cachedProbes = await readCachedProbes(cached);
   if (cachedProbes) {
+    if (stale) {
+      scheduleCustomProbesRefresh(cache, cacheKey, env.CUSTOM_PROBES_JSON, ctx);
+    }
     return cachedProbes;
   }
 
   const probes = await fetchCustomProbes(env.CUSTOM_PROBES_JSON);
   if (probes.length > 0) {
-    const res = new Response(JSON.stringify(probes), {
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': `public, max-age=${PUBLIC_FEEDS_CACHE_TTL_SECONDS}`,
-      },
+    storeCacheEntry({
+      cache,
+      cacheKey,
+      response: buildCustomProbesCacheResponse(probes),
+      ctx,
+      label: 'Custom probes',
     });
-    storeCacheEntry({ cache, cacheKey, response: res, ctx, label: 'Custom probes' });
   }
   return probes;
 }
@@ -883,7 +1002,8 @@ async function handleGetOutages(
       customProbesPromise,
     ]);
     schedulePublicFeedsWarmSeed({ env, ctx, response, outages, customProbes });
-    return await mergeCustomProbesIntoResponse(response, customProbes);
+    const merged = await mergeCustomProbesIntoResponse(response, customProbes);
+    return toPublicFeedsClientResponse(merged);
   } catch (err) {
     console.error('Failed to fetch public feeds, falling back to simulation:', err);
     return buildJsonResponse(generateSimulatedOutages('none'), 'simulated', 'simulated');
