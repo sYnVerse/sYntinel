@@ -19,6 +19,10 @@ describe('AppHeaderComponent', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
+    const icon = el.querySelector('.site-brand-icon') as HTMLImageElement | null;
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('src')).toBe('/favicon.svg?v=2');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
     expect(el.querySelector('.site-title')?.textContent?.trim()).toBe('sYntinel');
     expect(el.querySelector('.site-credits-link')?.getAttribute('href')).toBe(
       'https://github.com/sYnVerse/sYntinel',

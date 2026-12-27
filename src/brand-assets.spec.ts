@@ -149,16 +149,16 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
     expect(manifest.description.length).toBeGreaterThan(0);
-    expect(manifest.icons.some((i) => i.src === '/icon-192.png' && i.sizes === '192x192')).toBe(
+    expect(manifest.icons.some((i) => i.src === '/icon-192.png?v=2' && i.sizes === '192x192')).toBe(
       true,
     );
     expect(
-      manifest.icons.some((i) => i.src === '/icon-512.png' && i.sizes === '512x512' && !i.purpose),
+      manifest.icons.some((i) => i.src === '/icon-512.png?v=2' && i.sizes === '512x512' && !i.purpose),
     ).toBe(true);
     expect(
       manifest.icons.some(
         (i) =>
-          i.src === '/icon-512-maskable.png' &&
+          i.src === '/icon-512-maskable.png?v=2' &&
           i.sizes === '512x512' &&
           i.purpose === 'maskable',
       ),
@@ -167,13 +167,13 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
 
   it('wires canonical head tags and valid WebApplication JSON-LD in src/index.html', () => {
     const html = fs.readFileSync(path.resolve('src/index.html'), 'utf-8');
-    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg">');
-    expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="any">');
-    expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">');
-    expect(html).toContain('<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">');
-    expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">');
-    expect(html).toContain('<link rel="mask-icon" href="/safari-pinned-tab.svg" color="#2563EB">');
-    expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest">');
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">');
+    expect(html).toContain('<link rel="icon" href="/favicon.ico?v=2" sizes="any">');
+    expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">');
+    expect(html).toContain('<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=2">');
+    expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">');
+    expect(html).toContain('<link rel="mask-icon" href="/safari-pinned-tab.svg?v=2" color="#2563EB">');
+    expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest?v=2">');
     expect(html).toContain('<meta name="theme-color" content="#0B1021">');
 
     const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
