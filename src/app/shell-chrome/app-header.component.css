@@ -7,6 +7,21 @@
   pointer-events: none;
 }
 
+.site-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.site-brand-icon {
+  display: block;
+  width: clamp(1.35rem, 3vw, 1.85rem);
+  height: clamp(1.35rem, 3vw, 1.85rem);
+  flex-shrink: 0;
+  border-radius: 22%;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
 .site-title {
   margin: 0;
   padding: 0;
@@ -17,7 +32,6 @@
   line-height: 1.35;
   color: #e8eaed;
   letter-spacing: 0.02em;
-  text-transform: lowercase;
   pointer-events: none;
 }
 

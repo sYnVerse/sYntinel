@@ -15,6 +15,15 @@ test.describe('Application shell and mode indicators', () => {
       'sYntinel — Real-Time 3D Global Service Outage & Infrastructure Map',
     );
     await expect(page.getByRole('heading', { name: 'sYntinel' })).toBeVisible();
+    await expect(page.locator('.site-title')).toHaveCSS('text-transform', 'none');
+    const brandIcon = page.locator('.site-brand-icon');
+    await expect(brandIcon).toBeVisible();
+    await expect(brandIcon).toHaveAttribute('src', '/favicon.svg?v=2');
+    await expect
+      .poll(() =>
+        brandIcon.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+      )
+      .toBe(true);
 
     const githubLink = page.getByRole('link', { name: 'GitHub' });
     await expect(githubLink).toHaveAttribute('href', 'https://github.com/sYnVerse/sYntinel');
@@ -136,7 +145,7 @@ test.describe('Application shell and mode indicators', () => {
     expect(
       manifestJson.icons.some(
         (icon: { src: string; purpose?: string }) =>
-          icon.src === '/icon-512-maskable.png' && icon.purpose === 'maskable',
+          icon.src === '/icon-512-maskable.png?v=2' && icon.purpose === 'maskable',
       ),
     ).toBe(true);
 
