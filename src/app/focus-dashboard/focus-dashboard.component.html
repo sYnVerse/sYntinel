@@ -1,11 +1,7 @@
 <div class="focus-stream-layer">
   <!-- Interactive NOC War Room Dashboard in Focus Mode -->
   <div class="focus-stream-layer__cover">
-    <div
-      class="focus-dashboard"
-      role="region"
-      aria-label="Focus mode NOC dashboard"
-    >
+    <div class="focus-dashboard" role="region" aria-label="Focus mode NOC dashboard">
       <div class="focus-dashboard-grid">
         <div class="focus-dashboard-bg-grid" aria-hidden="true"></div>
 
@@ -19,12 +15,20 @@
               <div class="focus-dashboard-meta-row">
                 <span
                   class="focus-dashboard-subtitle"
-                  [attr.data-platform]="effectiveFocusScope === 'service' && selectedOutage ? selectedOutage.platform : apiMode"
+                  [attr.data-platform]="
+                    effectiveFocusScope === 'service' && selectedOutage
+                      ? selectedOutage.platform
+                      : apiMode
+                  "
                 >
                   {{
                     effectiveFocusScope === 'service' && selectedOutage
-                      ? (selectedOutage.platform === 'simulated' ? 'SIMULATED DATA' : selectedOutage.platform.toUpperCase() + ' API')
-                      : (apiMode === 'simulated' ? 'SIMULATION MODE' : 'LIVE FEED')
+                      ? selectedOutage.platform === 'simulated'
+                        ? 'SIMULATED DATA'
+                        : selectedOutage.platform.toUpperCase() + ' API'
+                      : apiMode === 'simulated'
+                        ? 'SIMULATION MODE'
+                        : 'LIVE FEED'
                   }}
                 </span>
                 <span class="focus-meta-sep" aria-hidden="true">·</span>
@@ -32,7 +36,11 @@
                   class="focus-history-mode-badge"
                   [attr.data-history-mode]="hasFocusLiveHistory ? 'live' : 'simulated'"
                 >
-                  {{ hasFocusLiveHistory ? ('LIVE ' + focusTimeframeBadgeLabel + ' HISTORY') : 'SIMULATED HISTORY' }}
+                  {{
+                    hasFocusLiveHistory
+                      ? 'LIVE ' + focusTimeframeBadgeLabel + ' HISTORY'
+                      : 'SIMULATED HISTORY'
+                  }}
                 </span>
                 @if (focusLastSnapshotLabel) {
                   <span class="focus-meta-sep" aria-hidden="true">·</span>
@@ -73,10 +81,7 @@
               </svg>
               <span>{{ badgeCopied ? 'Copied!' : 'Copy Badge Markdown' }}</span>
             </button>
-            <div
-              class="focus-dashboard-status-tag"
-              [attr.data-status]="focusDashboardStatus"
-            >
+            <div class="focus-dashboard-status-tag" [attr.data-status]="focusDashboardStatus">
               <span class="status-pulse-dot" aria-hidden="true"></span>
               {{ focusDashboardStatusLabel }}
             </div>
@@ -132,13 +137,21 @@
               <button
                 type="button"
                 class="focus-service-pill"
-                [class.focus-service-pill--active]="effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId"
+                [class.focus-service-pill--active]="
+                  effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId
+                "
                 [attr.data-status]="svc.status"
                 [attr.data-service-id]="svc.id"
-                [attr.aria-pressed]="effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId"
+                [attr.aria-pressed]="
+                  effectiveFocusScope === 'service' && selectedOutage?.markerId === svc.markerId
+                "
                 (click)="selectFocusService(svc)"
               >
-                <span class="focus-service-pill__dot" [attr.data-status]="svc.status" aria-hidden="true"></span>
+                <span
+                  class="focus-service-pill__dot"
+                  [attr.data-status]="svc.status"
+                  aria-hidden="true"
+                ></span>
                 <span class="focus-service-pill__name">{{ svc.title }}</span>
                 <span class="focus-service-pill__latency">{{ svc.latencyMs | number }} ms</span>
               </button>

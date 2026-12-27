@@ -7,10 +7,7 @@ import {
   Output,
   ViewChild,
 } from '@angular/core';
-import {
-  countActiveNetworkLayers,
-  type GlobeNetworkLayers,
-} from '../globe-view/network-layers';
+import { countActiveNetworkLayers, type GlobeNetworkLayers } from '../globe-view/network-layers';
 
 export interface NetworkLayerOption {
   key: keyof GlobeNetworkLayers;

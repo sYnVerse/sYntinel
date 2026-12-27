@@ -16,9 +16,7 @@
             "outputPath": "dist/syntinel-angular",
             "index": "src/index.html",
             "browser": "src/main.ts",
-            "polyfills": [
-              "zone.js"
-            ],
+            "polyfills": ["zone.js"],
             "tsConfig": "tsconfig.app.json",
             "assets": [
               {
@@ -26,14 +24,9 @@
                 "input": "public"
               }
             ],
-            "styles": [
-              "src/styles.css",
-              "src/focus-mode-mobile.css"
-            ],
+            "styles": ["src/styles.css", "src/focus-mode-mobile.css"],
             "scripts": [],
-            "allowedCommonJsDependencies": [
-              "frame-ticker"
-            ]
+            "allowedCommonJsDependencies": ["frame-ticker"]
           },
           "configurations": {
             "production": {

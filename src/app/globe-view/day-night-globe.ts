@@ -12,7 +12,7 @@ export function sunSubSolarPoint(timestampMs: number): [number, number] {
   day.setUTCHours(0, 0, 0, 0);
   const dayStart = +day;
   const t = century(new Date(dt));
-  const longitude = (dayStart - dt) / 864e5 * 360 - 180;
+  const longitude = ((dayStart - dt) / 864e5) * 360 - 180;
   return [longitude - equationOfTime(t) / 4, declination(t)];
 }
 

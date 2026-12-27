@@ -131,25 +131,25 @@
   color: rgba(255, 255, 255, 0.55);
 }
 
-.focus-dashboard-subtitle[data-platform="simulated"] {
+.focus-dashboard-subtitle[data-platform='simulated'] {
   color: var(--color-status-degraded-light);
 }
 
-.focus-dashboard-subtitle[data-platform="statusgator"] {
+.focus-dashboard-subtitle[data-platform='statusgator'] {
   color: #60a5fa;
 }
 
-.focus-dashboard-subtitle[data-platform="pingdom"],
-.focus-dashboard-subtitle[data-platform="public-feeds"],
-.focus-dashboard-subtitle[data-platform="live"] {
+.focus-dashboard-subtitle[data-platform='pingdom'],
+.focus-dashboard-subtitle[data-platform='public-feeds'],
+.focus-dashboard-subtitle[data-platform='live'] {
   color: var(--color-status-up-light);
 }
 
-.focus-history-mode-badge[data-history-mode="live"] {
+.focus-history-mode-badge[data-history-mode='live'] {
   color: var(--color-status-up-light);
 }
 
-.focus-history-mode-badge[data-history-mode="simulated"] {
+.focus-history-mode-badge[data-history-mode='simulated'] {
   color: var(--color-status-degraded-light);
 }
 
@@ -223,13 +223,13 @@
   white-space: nowrap;
 }
 
-.focus-dashboard-status-tag[data-status="degraded"] {
+.focus-dashboard-status-tag[data-status='degraded'] {
   border-color: rgba(245, 158, 11, 0.4);
   background: rgba(245, 158, 11, 0.08);
   color: var(--color-status-degraded);
 }
 
-.focus-dashboard-status-tag[data-status="down"] {
+.focus-dashboard-status-tag[data-status='down'] {
   border-color: rgba(239, 68, 68, 0.4);
   background: rgba(239, 68, 68, 0.08);
   color: var(--color-status-down);
@@ -245,8 +245,13 @@
 }
 
 @keyframes status-pulse-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 /* Controls Row: Timeframe Switcher + Scope Toggle */
@@ -353,11 +358,11 @@
   color: #f8fafc;
 }
 
-.focus-service-pill[data-status="down"]:not(.focus-service-pill--active) {
+.focus-service-pill[data-status='down']:not(.focus-service-pill--active) {
   border-color: rgba(239, 68, 68, 0.38);
 }
 
-.focus-service-pill[data-status="degraded"]:not(.focus-service-pill--active) {
+.focus-service-pill[data-status='degraded']:not(.focus-service-pill--active) {
   border-color: rgba(245, 158, 11, 0.35);
 }
 
@@ -369,11 +374,11 @@
   flex-shrink: 0;
 }
 
-.focus-service-pill__dot[data-status="degraded"] {
+.focus-service-pill__dot[data-status='degraded'] {
   background: var(--color-status-degraded);
 }
 
-.focus-service-pill__dot[data-status="down"] {
+.focus-service-pill__dot[data-status='down'] {
   background: var(--color-status-down);
 }
 

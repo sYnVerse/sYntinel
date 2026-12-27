@@ -56,7 +56,9 @@ describe('FocusLatencyCardComponent', () => {
     expect(el.querySelector('.metric-value')?.textContent?.trim()).toBe('4,200 ms');
     expect(el.querySelectorAll('.bar-sim')[1]?.getAttribute('data-bar-status')).toBe('down');
     expect(el.querySelectorAll('.focus-uptime-cell').length).toBe(2);
-    expect(el.querySelector('.focus-uptime-strip-label')?.textContent).toContain('7D Uptime Buckets');
+    expect(el.querySelector('.focus-uptime-strip-label')?.textContent).toContain(
+      '7D Uptime Buckets',
+    );
     expect(el.querySelector('.focus-latency-axis-top')?.textContent).toContain('Peak 4,200 ms');
   });
 });

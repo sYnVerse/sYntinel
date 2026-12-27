@@ -102,7 +102,10 @@ describe('Globalping multi-region latency probes (src/providers/globalping.ts)',
     expect(shouldRunGlobalpingCycle(T5, 10)).toBe(false);
 
     const b1 = pickGlobalpingBatch(targets, T0, { intervalMinutes: 10, batchSize: 2 });
-    const b2 = pickGlobalpingBatch(targets, T0 + 10 * 60_000, { intervalMinutes: 10, batchSize: 2 });
+    const b2 = pickGlobalpingBatch(targets, T0 + 10 * 60_000, {
+      intervalMinutes: 10,
+      batchSize: 2,
+    });
     expect(b1).toHaveLength(2);
     expect(b2).toHaveLength(2);
     expect(b1[0].serviceId).not.toBe(b2[0].serviceId);
@@ -305,7 +308,12 @@ describe('Globalping multi-region latency probes (src/providers/globalping.ts)',
             results: [
               {
                 probe: { region: 'Northern America' },
-                result: { status: 'finished', stats: { avg: 22, loss: 0 }, timings: { firstByte: 90 }, statusCode: 200 },
+                result: {
+                  status: 'finished',
+                  stats: { avg: 22, loss: 0 },
+                  timings: { firstByte: 90 },
+                  statusCode: 200,
+                },
               },
             ],
           }),

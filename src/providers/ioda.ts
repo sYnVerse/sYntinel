@@ -18,40 +18,40 @@ export function buildIodaAlertsUrl(nowSec = Math.floor(Date.now() / 1000)): stri
 
 export const ISO2_CENTROIDS: Record<string, GeoLocation> = {
   US: { latitude: 39.8283, longitude: -98.5795, uncertaintyKm: 1500 },
-  GB: { latitude: 55.3781, longitude: -3.4360, uncertaintyKm: 300 },
+  GB: { latitude: 55.3781, longitude: -3.436, uncertaintyKm: 300 },
   DE: { latitude: 51.1657, longitude: 10.4515, uncertaintyKm: 300 },
   FR: { latitude: 46.2276, longitude: 2.2137, uncertaintyKm: 300 },
   JP: { latitude: 36.2048, longitude: 138.2529, uncertaintyKm: 400 },
   IN: { latitude: 20.5937, longitude: 78.9629, uncertaintyKm: 800 },
-  BR: { latitude: -14.2350, longitude: -51.9253, uncertaintyKm: 1000 },
+  BR: { latitude: -14.235, longitude: -51.9253, uncertaintyKm: 1000 },
   AU: { latitude: -25.2744, longitude: 133.7751, uncertaintyKm: 1200 },
   CA: { latitude: 56.1304, longitude: -106.3468, uncertaintyKm: 1500 },
   SG: { latitude: 1.3521, longitude: 103.8198, uncertaintyKm: 10 },
   NL: { latitude: 52.1326, longitude: 5.2913, uncertaintyKm: 80 },
   KR: { latitude: 35.9078, longitude: 127.7669, uncertaintyKm: 150 },
-  IR: { latitude: 32.4279, longitude: 53.6880, uncertaintyKm: 600 },
-  RU: { latitude: 61.5240, longitude: 105.3188, uncertaintyKm: 2000 },
+  IR: { latitude: 32.4279, longitude: 53.688, uncertaintyKm: 600 },
+  RU: { latitude: 61.524, longitude: 105.3188, uncertaintyKm: 2000 },
   UA: { latitude: 48.3794, longitude: 31.1656, uncertaintyKm: 300 },
   ZA: { latitude: -30.5595, longitude: 22.9375, uncertaintyKm: 400 },
   MX: { latitude: 23.6345, longitude: -102.5528, uncertaintyKm: 600 },
   ID: { latitude: -0.7893, longitude: 113.9213, uncertaintyKm: 600 },
-  PH: { latitude: 12.8797, longitude: 121.7740, uncertaintyKm: 400 },
+  PH: { latitude: 12.8797, longitude: 121.774, uncertaintyKm: 400 },
   VN: { latitude: 14.0583, longitude: 108.2772, uncertaintyKm: 300 },
   TR: { latitude: 38.9637, longitude: 35.2433, uncertaintyKm: 400 },
   EG: { latitude: 26.8206, longitude: 30.8025, uncertaintyKm: 400 },
-  NG: { latitude: 9.0820, longitude: 8.6753, uncertaintyKm: 400 },
+  NG: { latitude: 9.082, longitude: 8.6753, uncertaintyKm: 400 },
   AR: { latitude: -38.4161, longitude: -63.6167, uncertaintyKm: 600 },
-  CL: { latitude: -35.6751, longitude: -71.5430, uncertaintyKm: 600 },
+  CL: { latitude: -35.6751, longitude: -71.543, uncertaintyKm: 600 },
   CO: { latitude: 4.5709, longitude: -74.2973, uncertaintyKm: 400 },
   PK: { latitude: 30.3753, longitude: 69.3451, uncertaintyKm: 400 },
-  BD: { latitude: 23.6850, longitude: 90.3563, uncertaintyKm: 150 },
+  BD: { latitude: 23.685, longitude: 90.3563, uncertaintyKm: 150 },
   SD: { latitude: 12.8628, longitude: 30.2176, uncertaintyKm: 500 },
-  MM: { latitude: 21.9162, longitude: 95.9560, uncertaintyKm: 300 },
+  MM: { latitude: 21.9162, longitude: 95.956, uncertaintyKm: 300 },
   VE: { latitude: 6.4238, longitude: -66.5897, uncertaintyKm: 400 },
   CU: { latitude: 21.5218, longitude: -77.7812, uncertaintyKm: 200 },
   SY: { latitude: 34.8021, longitude: 38.9968, uncertaintyKm: 200 },
   YE: { latitude: 15.5527, longitude: 48.5164, uncertaintyKm: 250 },
-  ET: { latitude: 9.1450, longitude: 40.4897, uncertaintyKm: 400 },
+  ET: { latitude: 9.145, longitude: 40.4897, uncertaintyKm: 400 },
   KE: { latitude: -0.0236, longitude: 37.9062, uncertaintyKm: 300 },
   PL: { latitude: 51.9194, longitude: 19.1451, uncertaintyKm: 250 },
   IT: { latitude: 41.8719, longitude: 12.5674, uncertaintyKm: 300 },
@@ -171,7 +171,11 @@ function geolocateByAttrs(entity: IodaEntity | undefined, seed: string): GeoLoca
   return lookupCentroid(attrCountry, seed) ?? geolocateByText(attrCountry, 50, seed);
 }
 
-function geolocateIodaEntity(entity: IodaEntity | undefined, code: string, name: string): GeoLocation | null {
+function geolocateIodaEntity(
+  entity: IodaEntity | undefined,
+  code: string,
+  name: string,
+): GeoLocation | null {
   const byName = geolocateByText(name, 2.5, code);
   if (byName) return byName;
 
@@ -179,7 +183,10 @@ function geolocateIodaEntity(entity: IodaEntity | undefined, code: string, name:
   if (byCode) return byCode;
 
   // Check ISO-2 country prefix for region codes (e.g. "US-CA" -> "US")
-  const regionPrefixMatch = code.trim().toUpperCase().match(/^([A-Z]{2})[-_]/);
+  const regionPrefixMatch = code
+    .trim()
+    .toUpperCase()
+    .match(/^([A-Z]{2})[-_]/);
   if (regionPrefixMatch) {
     const byPrefix = lookupCentroid(regionPrefixMatch[1], code);
     if (byPrefix) return byPrefix;

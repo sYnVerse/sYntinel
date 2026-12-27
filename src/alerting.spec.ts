@@ -16,6 +16,11 @@ import {
 import type { D1Database, D1PreparedStatement, D1Result } from './history';
 import type { OutageDto } from './app/outage.models';
 
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 const dummyCtx: ExecutionContext = {
   waitUntil: () => {},
   passThroughOnException: () => {},
@@ -41,7 +46,10 @@ function makeOutage(overrides: Partial<OutageDto> = {}): OutageDto {
   };
 }
 
-function createMockAlertDb(initialStates: Record<string, AlertStateEntry> = {}, initialLatest: Record<string, 'up' | 'degraded' | 'down'> = {}) {
+function createMockAlertDb(
+  initialStates: Record<string, AlertStateEntry> = {},
+  initialLatest: Record<string, 'up' | 'degraded' | 'down'> = {},
+) {
   const states = new Map<string, AlertStateEntry>(Object.entries(initialStates));
   const latest = new Map<string, 'up' | 'degraded' | 'down'>(Object.entries(initialLatest));
   const upsertedAlerts: Array<{ serviceId: string; status: string; alertedAt: number }> = [];
@@ -141,7 +149,9 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
       NOW_MS,
     );
 
-    expect(events.map((e) => `${e.serviceId}:${e.previousStatus ?? 'null'}->${e.nextStatus}`)).toEqual([
+    expect(
+      events.map((e) => `${e.serviceId}:${e.previousStatus ?? 'null'}->${e.nextStatus}`),
+    ).toEqual([
       'svc-down:up->down',
       'svc-deg:up->degraded',
       'svc-esc:degraded->down',
@@ -171,9 +181,26 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
       [
         baseEvent, // duplicate degraded
         { ...baseEvent, nextStatus: 'down', previousStatus: 'degraded' }, // escalation inside cooldown -> allowed!
-        { ...baseEvent, serviceId: 'statuspage-github', serviceName: 'GitHub', previousStatus: 'down', nextStatus: 'up' }, // recovery -> allowed!
-        { ...baseEvent, serviceId: 'statuspage-slack', serviceName: 'Slack', previousStatus: 'down', nextStatus: 'up' }, // unalerted recovery -> suppressed
-        { ...baseEvent, serviceId: 'statuspage-ignored', serviceName: 'Ignored', nextStatus: 'down' }, // blocked by allowlist
+        {
+          ...baseEvent,
+          serviceId: 'statuspage-github',
+          serviceName: 'GitHub',
+          previousStatus: 'down',
+          nextStatus: 'up',
+        }, // recovery -> allowed!
+        {
+          ...baseEvent,
+          serviceId: 'statuspage-slack',
+          serviceName: 'Slack',
+          previousStatus: 'down',
+          nextStatus: 'up',
+        }, // unalerted recovery -> suppressed
+        {
+          ...baseEvent,
+          serviceId: 'statuspage-ignored',
+          serviceName: 'Ignored',
+          nextStatus: 'down',
+        }, // blocked by allowlist
       ],
       states,
       {
@@ -215,7 +242,9 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
       transitionedAt: NOW_MS,
     };
 
-    const discord = formatDiscordPayload(event) as { embeds: Array<{ title: string; color: number }> };
+    const discord = formatDiscordPayload(event) as {
+      embeds: Array<{ title: string; color: number }>;
+    };
     expect(discord.embeds[0].title).toContain('[DOWN] Cloudflare: UP → DOWN');
     expect(discord.embeds[0].color).toBe(0xef4444);
 
@@ -232,7 +261,7 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
 
   it('dispatches to all configured providers, persists alert state, and isolates delivery failures', async () => {
     fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-      const host = new URL(String(input)).hostname;
+      const host = new URL(requestUrl(input)).hostname;
       if (host === 'discord.com') return new Response('rate limited', { status: 429 });
       if (host === 'hooks.slack.com') throw new Error('network error');
       return new Response('ok', { status: 200 }); // ntfy succeeds
@@ -261,7 +290,7 @@ describe('State-change alerting webhooks (src/alerting.ts)', () => {
 
   it('does not fail scheduled Cron run when webhook delivery fails', async () => {
     fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-      const host = new URL(String(input)).hostname;
+      const host = new URL(requestUrl(input)).hostname;
       if (host === 'api.pingdom.com') {
         return new Response(
           JSON.stringify({

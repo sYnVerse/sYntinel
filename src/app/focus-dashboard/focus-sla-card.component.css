@@ -46,13 +46,13 @@
   white-space: nowrap;
 }
 
-.focus-card-mode-tag[data-history-mode="live"] {
+.focus-card-mode-tag[data-history-mode='live'] {
   color: var(--color-status-up-light);
   border-color: rgba(16, 185, 129, 0.45);
   background: rgba(16, 185, 129, 0.12);
 }
 
-.focus-card-mode-tag[data-history-mode="simulated"] {
+.focus-card-mode-tag[data-history-mode='simulated'] {
   color: var(--color-status-degraded-light);
   border-color: rgba(245, 158, 11, 0.35);
   background: rgba(245, 158, 11, 0.1);
@@ -187,11 +187,11 @@
   font-size: 0.58rem;
 }
 
-.focus-regional-pill[data-region-status="degraded"] {
+.focus-regional-pill[data-region-status='degraded'] {
   border-color: rgba(245, 158, 11, 0.42);
 }
 
-.focus-regional-pill[data-region-status="failed"] {
+.focus-regional-pill[data-region-status='failed'] {
   border-color: rgba(239, 68, 68, 0.45);
 }
 

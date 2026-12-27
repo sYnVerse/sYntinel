@@ -35,7 +35,11 @@ describe('outage.models', () => {
       expect(zeroPoint?.latitude).toBe(0);
       expect(zeroPoint?.longitude).toBe(0);
 
-      const southernPoint = toGlobeOutagePoint({ ...baseDto, latitude: -33.8688, longitude: -70.6693 });
+      const southernPoint = toGlobeOutagePoint({
+        ...baseDto,
+        latitude: -33.8688,
+        longitude: -70.6693,
+      });
       expect(southernPoint).not.toBeNull();
       expect(southernPoint?.latitude).toBe(-33.8688);
       expect(southernPoint?.longitude).toBe(-70.6693);

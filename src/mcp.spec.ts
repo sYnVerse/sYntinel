@@ -32,7 +32,11 @@ function makeMcpRequest(body: unknown, init?: RequestInit): Request {
 }
 
 function createMockMcpDb(options?: {
-  latestRows?: Array<{ service_id: string; status: 'up' | 'degraded' | 'down'; recorded_at: number }>;
+  latestRows?: Array<{
+    service_id: string;
+    status: 'up' | 'degraded' | 'down';
+    recorded_at: number;
+  }>;
   transitions?: Array<{
     id: number;
     service_id: string;
@@ -58,9 +62,7 @@ function createMockMcpDb(options?: {
   const transitions = options?.transitions ?? [];
   const snapshots = options?.snapshots ?? [];
 
-  const queryLatestRows = <T>(sql: string, params: unknown[]): T[] => {
-    void sql;
-    void params;
+  const queryLatestRows = <T>(_sql: string, _params: unknown[]): T[] => {
     return latestRows as unknown as T[];
   };
 
@@ -151,7 +153,11 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
     );
     expect(initRes.status).toBe(200);
     const initJson = (await initRes.json()) as {
-      result: { protocolVersion: string; serverInfo: { name: string }; capabilities: { tools: object } };
+      result: {
+        protocolVersion: string;
+        serverInfo: { name: string };
+        capabilities: { tools: object };
+      };
     };
     expect(initJson.result.protocolVersion).toBe('2024-11-05');
     expect(initJson.result.serverInfo.name).toBe(MCP_SERVER_NAME);
@@ -187,7 +193,11 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
   });
 
   it('returns 405 on GET /mcp, 204 on DELETE /mcp, and CORS headers on OPTIONS', async () => {
-    const getRes = await worker.fetch(new Request('https://syntinel.christran.io/mcp'), {}, dummyCtx);
+    const getRes = await worker.fetch(
+      new Request('https://syntinel.christran.io/mcp'),
+      {},
+      dummyCtx,
+    );
     expect(getRes.status).toBe(405);
     expect(getRes.headers.get('Allow')).toContain('POST');
 
@@ -386,12 +396,17 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
       undefined,
       NOW_MS,
     );
-    expect(
-      ((await badStatusArg.json()) as { result: { isError: boolean } }).result.isError,
-    ).toBe(true);
+    expect(((await badStatusArg.json()) as { result: { isError: boolean } }).result.isError).toBe(
+      true,
+    );
 
     const noDb = await handleMcpRequest(
-      makeMcpRequest({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_global_status' } }),
+      makeMcpRequest({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: 'get_global_status' },
+      }),
       undefined,
       NOW_MS,
     );
@@ -400,7 +415,12 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
 
     const { db: failingDb } = createMockMcpDb({ throwError: new Error('D1 down') });
     const d1Err = await handleMcpRequest(
-      makeMcpRequest({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_global_status' } }),
+      makeMcpRequest({
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: { name: 'get_global_status' },
+      }),
       failingDb,
       NOW_MS,
     );
@@ -414,10 +434,13 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
 
 describe('MCP discovery endpoints & registry metadata', () => {
   const assetsFallbackStub = {
-    fetch: vi.fn(async () => new Response('<html>SPA</html>', { status: 200 })),
+    fetch: vi.fn<typeof fetch>(async () => new Response('<html>SPA</html>', { status: 200 })),
   };
 
-  function assertDiscoveryHeaders(response: Response, expectedCacheControl = 'public, max-age=300') {
+  function assertDiscoveryHeaders(
+    response: Response,
+    expectedCacheControl = 'public, max-age=300',
+  ) {
     expect(response.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(response.headers.get('Cache-Control')).toBe(expectedCacheControl);
@@ -429,7 +452,10 @@ describe('MCP discovery endpoints & registry metadata', () => {
     assetsFallbackStub.fetch.mockClear();
   });
 
-  async function assertDiscoveryEndpointMethods(path: string, env: { ASSETS: typeof assetsFallbackStub }) {
+  async function assertDiscoveryEndpointMethods(
+    path: string,
+    env: { ASSETS: typeof assetsFallbackStub },
+  ) {
     const url = `https://syntinel.christran.io${path}`;
     const headRes = await worker.fetch(new Request(url, { method: 'HEAD' }), env, dummyCtx);
     expect(headRes.status).toBe(200);

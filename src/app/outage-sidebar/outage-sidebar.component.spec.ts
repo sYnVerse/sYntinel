@@ -185,17 +185,23 @@ describe('OutageSidebarComponent', () => {
 
       component.dataLoaded = false;
       fixture.detectChanges();
-      expect(el.querySelector('.stream-browse-empty')?.textContent).toContain('Checking system status');
+      expect(el.querySelector('.stream-browse-empty')?.textContent).toContain(
+        'Checking system status',
+      );
 
       component.dataLoaded = true;
       component.apiMode = 'unavailable';
       fixture.detectChanges();
-      expect(el.querySelector('.stream-browse-empty')?.textContent).toContain('Outage API unreachable');
+      expect(el.querySelector('.stream-browse-empty')?.textContent).toContain(
+        'Outage API unreachable',
+      );
 
       component.apiMode = 'simulated';
       component.allOutages = [];
       fixture.detectChanges();
-      expect(el.querySelector('.stream-browse-empty')?.textContent).toContain('All systems operational');
+      expect(el.querySelector('.stream-browse-empty')?.textContent).toContain(
+        'All systems operational',
+      );
     });
 
     it('emits outagePick when clicking a browse card and highlights the active card', () => {
@@ -208,7 +214,9 @@ describe('OutageSidebarComponent', () => {
       component.outage = b;
       fixture.detectChanges();
 
-      const cards = fixture.nativeElement.querySelectorAll('.stream-browse-card') as NodeListOf<HTMLButtonElement>;
+      const cards = fixture.nativeElement.querySelectorAll(
+        '.stream-browse-card',
+      ) as NodeListOf<HTMLButtonElement>;
       expect(cards.length).toBe(2);
       expect(cards[0].classList.contains('stream-browse-card--active')).toBe(false);
       expect(cards[1].classList.contains('stream-browse-card--active')).toBe(true);
@@ -302,7 +310,9 @@ describe('OutageSidebarComponent', () => {
       const el = fixture.nativeElement as HTMLElement;
       expect(el.querySelector('.timeline-header')?.textContent).toContain('Live 24h Uptime Log');
       expect(el.querySelector('.history-mode-badge')?.textContent?.trim()).toBe('Live');
-      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('92.4% Uptime');
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe(
+        '92.4% Uptime',
+      );
 
       const cells = el.querySelectorAll('.timeline-cell');
       expect(cells.length).toBe(30);
@@ -372,7 +382,9 @@ describe('OutageSidebarComponent', () => {
       fixture.detectChanges();
 
       const el = fixture.nativeElement as HTMLElement;
-      expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
+      expect(el.querySelector('.timeline-header')?.textContent).toContain(
+        'Simulated 24h Uptime Log',
+      );
       expect(el.querySelector('.history-mode-badge')?.textContent?.trim()).toBe('Simulated');
       expect(el.querySelector('.history-transitions-section')).toBeNull();
 
@@ -381,7 +393,9 @@ describe('OutageSidebarComponent', () => {
       fixture.componentRef.setInput('currentSimulation', 'solar-flare');
       fixture.detectChanges();
       expect(fetchSpy).not.toHaveBeenCalled();
-      expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
+      expect(el.querySelector('.timeline-header')?.textContent).toContain(
+        'Simulated 24h Uptime Log',
+      );
     });
 
     it('clears stale Service A live history immediately when switching to Service B while fetch is pending', async () => {
@@ -401,9 +415,15 @@ describe('OutageSidebarComponent', () => {
             uptimePercent: 91.5,
             transitions: [
               {
-                id: 1, serviceId: 'svc-a', serviceName: 'Service A', provider: 'public-feeds',
-                previousStatus: 'up', nextStatus: 'down', latencyMs: 2500,
-                summary: 'Service A incident.', transitionedAt: Date.UTC(2026, 11, 19, 11, 50, 0),
+                id: 1,
+                serviceId: 'svc-a',
+                serviceName: 'Service A',
+                provider: 'public-feeds',
+                previousStatus: 'up',
+                nextStatus: 'down',
+                latencyMs: 2500,
+                summary: 'Service A incident.',
+                transitionedAt: Date.UTC(2026, 11, 19, 11, 50, 0),
               },
             ],
           }),
@@ -412,22 +432,34 @@ describe('OutageSidebarComponent', () => {
 
       fixture.componentRef.setInput('apiMode', 'live');
       fixture.componentRef.setInput('currentSimulation', 'none');
-      fixture.componentRef.setInput('outage', makeOutage({ id: 'svc-a', title: 'Service A', status: 'down' }));
+      fixture.componentRef.setInput(
+        'outage',
+        makeOutage({ id: 'svc-a', title: 'Service A', status: 'down' }),
+      );
       fixture.detectChanges();
       await flushHistoryFetch();
 
       const el = fixture.nativeElement as HTMLElement;
       expect(component.hasLiveHistory).toBe(true);
-      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('91.5% Uptime');
-      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe('Service A incident.');
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe(
+        '91.5% Uptime',
+      );
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
+        'Service A incident.',
+      );
 
-      fixture.componentRef.setInput('outage', makeOutage({ id: 'svc-b', title: 'Service B', status: 'up' }));
+      fixture.componentRef.setInput(
+        'outage',
+        makeOutage({ id: 'svc-b', title: 'Service B', status: 'up' }),
+      );
       fixture.detectChanges();
 
       expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(component.hasLiveHistory).toBe(false);
       expect(component.serviceHistory).toBeNull();
-      expect(el.querySelector('.timeline-header')?.textContent).toContain('Simulated 24h Uptime Log');
+      expect(el.querySelector('.timeline-header')?.textContent).toContain(
+        'Simulated 24h Uptime Log',
+      );
       expect(el.querySelector('.history-transitions-section')).toBeNull();
       expect(el.textContent).not.toContain('91.5% Uptime');
       expect(el.textContent).not.toContain('Service A incident.');
@@ -438,9 +470,15 @@ describe('OutageSidebarComponent', () => {
           uptimePercent: 99.8,
           transitions: [
             {
-              id: 2, serviceId: 'svc-b', serviceName: 'Service B', provider: 'public-feeds',
-              previousStatus: 'degraded', nextStatus: 'up', latencyMs: 95,
-              summary: 'Service B recovered.', transitionedAt: Date.UTC(2026, 11, 19, 11, 55, 0),
+              id: 2,
+              serviceId: 'svc-b',
+              serviceName: 'Service B',
+              provider: 'public-feeds',
+              previousStatus: 'degraded',
+              nextStatus: 'up',
+              latencyMs: 95,
+              summary: 'Service B recovered.',
+              transitionedAt: Date.UTC(2026, 11, 19, 11, 55, 0),
             },
           ],
         }),
@@ -448,8 +486,12 @@ describe('OutageSidebarComponent', () => {
       await flushHistoryFetch();
 
       expect(component.hasLiveHistory).toBe(true);
-      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe('99.8% Uptime');
-      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe('Service B recovered.');
+      expect(el.querySelector('.timeline-header-summary')?.textContent?.trim()).toBe(
+        '99.8% Uptime',
+      );
+      expect(el.querySelector('.history-transition-summary')?.textContent?.trim()).toBe(
+        'Service B recovered.',
+      );
     });
   });
 
@@ -459,14 +501,18 @@ describe('OutageSidebarComponent', () => {
       component.apiMode = 'simulated';
       fixture.detectChanges();
 
-      const searchToggle = fixture.nativeElement.querySelector('#outage-search-toggle') as HTMLButtonElement;
+      const searchToggle = fixture.nativeElement.querySelector(
+        '#outage-search-toggle',
+      ) as HTMLButtonElement;
       expect(searchToggle.getAttribute('aria-expanded')).toBe('true');
       searchToggle.click();
       fixture.detectChanges();
       expect(searchToggle.getAttribute('aria-expanded')).toBe('false');
       expect(fixture.nativeElement.querySelector('#outage-search-expanded')).toBeNull();
 
-      const simToggle = fixture.nativeElement.querySelector('#simulator-toggle') as HTMLButtonElement;
+      const simToggle = fixture.nativeElement.querySelector(
+        '#simulator-toggle',
+      ) as HTMLButtonElement;
       expect(simToggle.getAttribute('aria-expanded')).toBe('false');
       expect(fixture.nativeElement.querySelector('#simulator-expanded')).toBeNull();
       simToggle.click();
@@ -481,7 +527,9 @@ describe('OutageSidebarComponent', () => {
       component.currentSimulation = 'global-dns';
       fixture.detectChanges();
 
-      const btns = fixture.nativeElement.querySelectorAll('.simulator-btn') as NodeListOf<HTMLButtonElement>;
+      const btns = fixture.nativeElement.querySelectorAll(
+        '.simulator-btn',
+      ) as NodeListOf<HTMLButtonElement>;
       expect(btns.length).toBe(4);
       expect(btns[2].classList.contains('simulator-btn--active')).toBe(true);
       expect(btns[0].classList.contains('simulator-btn--active')).toBe(false);
@@ -528,7 +576,9 @@ describe('OutageSidebarComponent', () => {
       fixture.detectChanges();
 
       const edge = fixture.nativeElement.querySelector('.resize-edge') as HTMLElement;
-      edge.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, bubbles: true, cancelable: true }));
+      edge.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 500, bubbles: true, cancelable: true }),
+      );
       expect(component.panelWidthDragActive).toBe(true);
       expect(resizeSpy).toHaveBeenCalledWith(true);
 
@@ -576,7 +626,9 @@ describe('OutageSidebarComponent', () => {
     expect(component.platformTagLabel(customProbe)).toBe('My Services');
     expect(el.querySelector('.outage-category-badge')?.textContent?.trim()).toBe('My Services');
     expect(el.querySelector('.stream-browse-card--custom')).not.toBeNull();
-    expect(el.querySelector('.outage-card-platform-tag[data-platform="custom"]')?.textContent?.trim()).toBe('My Services');
+    expect(
+      el.querySelector('.outage-card-platform-tag[data-platform="custom"]')?.textContent?.trim(),
+    ).toBe('My Services');
   });
 
   it('renders Globalping regional latency breakdown when present and falls back cleanly when absent', () => {

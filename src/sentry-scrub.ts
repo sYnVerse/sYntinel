@@ -8,7 +8,8 @@ const SENSITIVE_SPAN_ATTR_RE =
 const URL_IN_TEXT_RE = /https?:\/\/[^\s"'<>]+/gi;
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
-const DISCORD_WEBHOOK_RE = /https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/[^\s"'<>]+/gi;
+const DISCORD_WEBHOOK_RE =
+  /https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/[^\s"'<>]+/gi;
 const SLACK_WEBHOOK_RE = /https?:\/\/hooks\.slack\.com\/services\/[^\s"'<>]+/gi;
 const NTFY_TOPIC_RE = /https?:\/\/ntfy\.sh\/[^\s"'<>]+/gi;
 
@@ -72,23 +73,15 @@ function scrubOptionalText(value: string | undefined): string | undefined {
   return typeof value === 'string' ? redactString(value) : value;
 }
 
-function scrubObjectEntry(
-  entry: [string, unknown],
-  depth: number,
-): [string, unknown] {
+function scrubObjectEntry(entry: [string, unknown], depth: number): [string, unknown] {
   const [key, value] = entry;
   if (SENSITIVE_KEY_RE.test(key)) return [key, '[Filtered]'];
   const cleaned = isUrlString(key, value) ? stripUrlQuery(value) : scrubValue(value, depth);
   return [key, cleaned];
 }
 
-function scrubObjectValue(
-  record: Record<string, unknown>,
-  depth: number,
-): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(record).map((entry) => scrubObjectEntry(entry, depth)),
-  );
+function scrubObjectValue(record: Record<string, unknown>, depth: number): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).map((entry) => scrubObjectEntry(entry, depth)));
 }
 
 function scrubValue(value: unknown, depth = 0): unknown {
@@ -200,9 +193,7 @@ function scrubSpanEntry(entry: [string, unknown]): [string, unknown] | null {
   return [key, scrubSpanAttrValue(key, value)];
 }
 
-function scrubSpanAttributes(
-  attributes: Record<string, unknown>,
-): Record<string, unknown> {
+function scrubSpanAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
   const entries = Object.entries(attributes)
     .map(scrubSpanEntry)
     .filter((entry): entry is [string, unknown] => entry !== null);

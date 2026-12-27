@@ -84,7 +84,10 @@ function clampInt(value: number | undefined, min: number, max: number, fallback:
   return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
-function pickWorstStatus(current: UptimeBucketStatus, candidate: ServiceStatus): UptimeBucketStatus {
+function pickWorstStatus(
+  current: UptimeBucketStatus,
+  candidate: ServiceStatus,
+): UptimeBucketStatus {
   return STATUS_SEVERITY[candidate] >= STATUS_SEVERITY[current] ? candidate : current;
 }
 

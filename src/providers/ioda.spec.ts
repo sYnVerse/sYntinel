@@ -83,13 +83,23 @@ describe('parseIodaAlerts', () => {
       data: [
         {
           datasource: 'bgp',
-          entity: { code: 'AS64500', name: 'Regional ISP', type: 'asn', attrs: { country_code: 'BR' } },
+          entity: {
+            code: 'AS64500',
+            name: 'Regional ISP',
+            type: 'asn',
+            attrs: { country_code: 'BR' },
+          },
           time: 1734609600,
           level: 'warning',
         },
         {
           datasource: 'ping-slash24',
-          entity: { code: 'AS64500', name: 'Regional ISP Newer', type: 'asn', attrs: { country_code: 'BR' } },
+          entity: {
+            code: 'AS64500',
+            name: 'Regional ISP Newer',
+            type: 'asn',
+            attrs: { country_code: 'BR' },
+          },
           time: 1734609700 * 1000,
           level: 'warning',
         },

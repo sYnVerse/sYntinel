@@ -81,7 +81,9 @@ describe('LayersControlComponent', () => {
     component.insetSnap = true;
     fixture.detectChanges();
     expect(
-      fixture.nativeElement.querySelector('.layers-control')?.classList.contains('layers-control--inset-snap'),
+      fixture.nativeElement
+        .querySelector('.layers-control')
+        ?.classList.contains('layers-control--inset-snap'),
     ).toBe(true);
   });
 });

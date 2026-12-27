@@ -40,7 +40,8 @@ export const NORMAL_OUTAGES: MockOutageDto[] = [
   {
     id: 'simulated-aws-us-east',
     title: 'AWS us-east-1',
-    description: 'Connection timeout: Server failed to respond within 3000ms. Tested from geo-probe.',
+    description:
+      'Connection timeout: Server failed to respond within 3000ms. Tested from geo-probe.',
     link: 'https://health.aws.amazon.com',
     thumbnail: ICON_SVG('EF4444'),
     latencyMs: 4250,
@@ -55,7 +56,8 @@ export const NORMAL_OUTAGES: MockOutageDto[] = [
   {
     id: 'simulated-slack',
     title: 'Slack',
-    description: 'Response times elevated: Server response is significantly slower than 200ms baseline.',
+    description:
+      'Response times elevated: Server response is significantly slower than 200ms baseline.',
     link: 'https://status.slack.com',
     thumbnail: ICON_SVG('F59E0B'),
     latencyMs: 920,
@@ -135,7 +137,8 @@ export const AWS_COLLAPSE_OUTAGES: MockOutageDto[] = NORMAL_OUTAGES.map((item) =
       ...item,
       status: 'degraded',
       latencyMs: 2600,
-      description: 'Degraded network connectivity. Downstream hosting provider AWS experiencing issues.',
+      description:
+        'Degraded network connectivity. Downstream hosting provider AWS experiencing issues.',
       thumbnail: ICON_SVG('F59E0B'),
     };
   }
@@ -180,10 +183,7 @@ export interface MockOutagesOptions {
   historyHandler?: (service: string | null, hours: number, route: Route) => Promise<void> | void;
 }
 
-export async function mockExternalDependencies(
-  page: Page,
-  mockGeoJson = true,
-): Promise<void> {
+export async function mockExternalDependencies(page: Page, mockGeoJson = true): Promise<void> {
   if (mockGeoJson) {
     // Serve a 1-polygon GeoJSON so SwiftShader software WebGL stays responsive in E2E tests.
     await page.route('**/globe/ne_110m_admin_0_countries.geojson', async (route) => {

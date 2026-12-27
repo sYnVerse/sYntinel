@@ -14,9 +14,7 @@
       <span class="focus-sla-stat__label">Uptime</span>
       <span class="focus-sla-stat__value" data-testid="focus-sla-uptime">
         {{
-          hasLiveHistory && uptimePercent !== null
-            ? (uptimePercent | number:'1.1-1') + '%'
-            : '—'
+          hasLiveHistory && uptimePercent !== null ? (uptimePercent | number: '1.1-1') + '%' : '—'
         }}
       </span>
     </div>
@@ -48,7 +46,15 @@
     <div
       class="focus-health-bar"
       role="img"
-      [attr.aria-label]="'Fleet health: ' + fleetCounts.up + ' up, ' + fleetCounts.degraded + ' degraded, ' + fleetCounts.down + ' down'"
+      [attr.aria-label]="
+        'Fleet health: ' +
+        fleetCounts.up +
+        ' up, ' +
+        fleetCounts.degraded +
+        ' degraded, ' +
+        fleetCounts.down +
+        ' down'
+      "
     >
       @if (fleetCounts.downPercent > 0) {
         <span
@@ -71,7 +77,9 @@
     </div>
     <div class="focus-fleet-counts" data-testid="focus-fleet-counts">
       <span class="focus-fleet-count focus-fleet-count--up">Up {{ fleetCounts.up }}</span>
-      <span class="focus-fleet-count focus-fleet-count--degraded">Degraded {{ fleetCounts.degraded }}</span>
+      <span class="focus-fleet-count focus-fleet-count--degraded"
+        >Degraded {{ fleetCounts.degraded }}</span
+      >
       <span class="focus-fleet-count focus-fleet-count--down">Down {{ fleetCounts.down }}</span>
     </div>
   </div>
@@ -83,7 +91,9 @@
         @for (m of regionalLatency; track m.serviceId + ':' + m.region) {
           <div class="focus-regional-pill" [attr.data-region-status]="m.status">
             <span class="focus-regional-pill__region">{{ m.region }}</span>
-            <span class="focus-regional-pill__rtt">{{ m.rttMs !== null ? (m.rttMs | number) + ' ms' : 'N/A' }}</span>
+            <span class="focus-regional-pill__rtt">{{
+              m.rttMs !== null ? (m.rttMs | number) + ' ms' : 'N/A'
+            }}</span>
           </div>
         }
       </div>

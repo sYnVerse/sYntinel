@@ -103,8 +103,7 @@ export function isServiceAllowed(
 ): boolean {
   if (allowlist.size === 0) return true;
   return (
-    allowlist.has(event.serviceId.toLowerCase()) ||
-    allowlist.has(event.serviceName.toLowerCase())
+    allowlist.has(event.serviceId.toLowerCase()) || allowlist.has(event.serviceName.toLowerCase())
   );
 }
 
@@ -215,7 +214,8 @@ export function filterAlertableTransitions(
 function transitionHeadline(event: AlertTransitionEvent): string {
   const prev = event.previousStatus ? event.previousStatus.toUpperCase() : 'NEW';
   const next = event.nextStatus.toUpperCase();
-  const tag = event.nextStatus === 'up' ? 'RECOVERY' : event.nextStatus === 'down' ? 'DOWN' : 'DEGRADED';
+  const tag =
+    event.nextStatus === 'up' ? 'RECOVERY' : event.nextStatus === 'down' ? 'DOWN' : 'DEGRADED';
   return `[${tag}] ${event.serviceName}: ${prev} → ${next}`;
 }
 
@@ -267,8 +267,7 @@ export function formatNtfyRequest(
   event: AlertTransitionEvent,
   topicUrl: string,
 ): { url: string; headers: Record<string, string>; body: string } {
-  const priority =
-    event.nextStatus === 'down' ? '5' : event.nextStatus === 'degraded' ? '4' : '3';
+  const priority = event.nextStatus === 'down' ? '5' : event.nextStatus === 'degraded' ? '4' : '3';
   const tags =
     event.nextStatus === 'down'
       ? 'rotating_light,warning'

@@ -1,8 +1,4 @@
-<div
-  #layersControl
-  class="layers-control"
-  [class.layers-control--inset-snap]="insetSnap"
->
+<div #layersControl class="layers-control" [class.layers-control--inset-snap]="insetSnap">
   @if (layersMenuOpen) {
     <div
       id="globe-layers-popover"
@@ -12,7 +8,9 @@
     >
       <div class="layers-popover__header">
         <span class="layers-popover__title">Network Layers</span>
-        <span class="layers-popover__meta">{{ activeLayersCount }}/{{ layerOptions.length }} active</span>
+        <span class="layers-popover__meta"
+          >{{ activeLayersCount }}/{{ layerOptions.length }} active</span
+        >
       </div>
       <div class="layers-popover__list">
         @for (opt of layerOptions; track opt.key) {

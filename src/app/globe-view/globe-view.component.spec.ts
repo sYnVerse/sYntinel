@@ -30,13 +30,20 @@ function makeDto(overrides: Partial<OutageDto> = {}): OutageDto {
 type GlobeViewInternals = {
   alive: boolean;
   globe: unknown;
-  borderPaths: Array<{ kind: 'border'; pnts: [number, number][]; style: 'base' | 'glow1' | 'glow2' }> | null;
+  borderPaths: Array<{
+    kind: 'border';
+    pnts: [number, number][];
+    style: 'base' | 'glow1' | 'glow2';
+  }> | null;
   countryFeatures: unknown[] | null;
   outagePoints: GlobeOutagePoint[];
   preloadGlobeAssets(): Promise<unknown>;
   fetchAndApplyOutages(isInitial: boolean): Promise<void>;
   latencyToPointAltitude(latencyMs: number): number;
-  applyOutageMarkerAppearance(mat: THREE.MeshLambertMaterial, d: OutageDto & { markerId: string; kind: 'outage' }): void;
+  applyOutageMarkerAppearance(
+    mat: THREE.MeshLambertMaterial,
+    d: OutageDto & { markerId: string; kind: 'outage' },
+  ): void;
   hoveredMarkerId: string | null;
   syncNetworkLayers(): void;
   handleCustomLayerHover(point: object | null | undefined): void;
@@ -76,37 +83,49 @@ function createGlobeMock() {
 
   const mock: Record<string, unknown> = {};
   const chainable = (name: string, fn?: (...args: unknown[]) => void) => {
-    mock[name] = vi.fn((...args: unknown[]) => {
+    mock[name] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
       fn?.(...args);
       return mock;
     });
   };
 
-  chainable('polygonsData', (d) => { state.polygons = d as unknown[]; });
+  chainable('polygonsData', (d) => {
+    state.polygons = d as unknown[];
+  });
   chainable('polygonAltitude');
   chainable('polygonCapColor');
   chainable('polygonSideColor');
   chainable('polygonStrokeColor');
   chainable('polygonsTransitionDuration');
-  chainable('pathsData', (d) => { state.paths = d as unknown[]; });
+  chainable('pathsData', (d) => {
+    state.paths = d as unknown[];
+  });
   chainable('pathPoints');
   chainable('pathPointLat');
   chainable('pathPointLng');
   chainable('pathPointAlt');
   chainable('pathStroke');
   chainable('pathColor');
-  chainable('pathLabel', (fn) => { state.pathLabel = fn as (d: object) => string; });
+  chainable('pathLabel', (fn) => {
+    state.pathLabel = fn as (d: object) => string;
+  });
   chainable('pathResolution');
   chainable('pathTransitionDuration');
-  chainable('pointsData', (d) => { state.points = d as unknown[]; });
+  chainable('pointsData', (d) => {
+    state.points = d as unknown[];
+  });
   chainable('pointLat');
   chainable('pointLng');
   chainable('pointAltitude');
   chainable('pointRadius');
   chainable('pointColor');
-  chainable('pointLabel', (fn) => { state.pointLabel = fn as (d: object) => string; });
+  chainable('pointLabel', (fn) => {
+    state.pointLabel = fn as (d: object) => string;
+  });
   chainable('pointsTransitionDuration');
-  chainable('arcsData', (d) => { state.arcs = d as unknown[]; });
+  chainable('arcsData', (d) => {
+    state.arcs = d as unknown[];
+  });
   chainable('arcStartLat');
   chainable('arcStartLng');
   chainable('arcEndLat');
@@ -117,7 +136,9 @@ function createGlobeMock() {
   chainable('arcDashLength');
   chainable('arcDashGap');
   chainable('arcDashAnimateTime');
-  chainable('arcLabel', (fn) => { state.arcLabel = fn as (d: object) => string; });
+  chainable('arcLabel', (fn) => {
+    state.arcLabel = fn as (d: object) => string;
+  });
   chainable('arcsTransitionDuration');
   chainable('customLayerData');
   chainable('backgroundColor');
@@ -305,8 +326,16 @@ describe('GlobeViewComponent', () => {
     const internals = component as unknown as GlobeViewInternals;
     const mat = new THREE.MeshLambertMaterial();
 
-    const downPt = { ...makeDto({ id: 'd', status: 'down' }), markerId: 'd', kind: 'outage' as const };
-    const degPt = { ...makeDto({ id: 'g', status: 'degraded' }), markerId: 'g', kind: 'outage' as const };
+    const downPt = {
+      ...makeDto({ id: 'd', status: 'down' }),
+      markerId: 'd',
+      kind: 'outage' as const,
+    };
+    const degPt = {
+      ...makeDto({ id: 'g', status: 'degraded' }),
+      markerId: 'g',
+      kind: 'outage' as const,
+    };
     const upPt = { ...makeDto({ id: 'u', status: 'up' }), markerId: 'u', kind: 'outage' as const };
 
     internals.applyOutageMarkerAppearance(mat, downPt);
@@ -346,13 +375,26 @@ describe('GlobeViewComponent', () => {
     const internals = component as unknown as GlobeViewInternals;
     const { mock, state } = createGlobeMock();
     internals.globe = mock;
-    internals.countryFeatures = [{ properties: { ISO_A2: 'US' }, geometry: { type: 'Polygon', coordinates: [] } }];
+    internals.countryFeatures = [
+      { properties: { ISO_A2: 'US' }, geometry: { type: 'Polygon', coordinates: [] } },
+    ];
     const borders = [
-      { kind: 'border' as const, pnts: [[25, -125], [49, -67]] as [number, number][], style: 'base' as const },
+      {
+        kind: 'border' as const,
+        pnts: [
+          [25, -125],
+          [49, -67],
+        ] as [number, number][],
+        style: 'base' as const,
+      },
     ];
     internals.borderPaths = borders;
 
-    component.networkLayers = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: true };
+    component.networkLayers = {
+      blastRadiusArcs: false,
+      cloudRegionsIxps: false,
+      submarineCables: true,
+    };
     component.ngOnChanges({
       networkLayers: new SimpleChange(undefined, component.networkLayers, false),
     });
@@ -366,7 +408,11 @@ describe('GlobeViewComponent', () => {
     expect(state.pathLabel?.(cableItem)).toContain(cableItem.name);
 
     // Turning cables off must preserve borderPaths
-    component.networkLayers = { blastRadiusArcs: false, cloudRegionsIxps: false, submarineCables: false };
+    component.networkLayers = {
+      blastRadiusArcs: false,
+      cloudRegionsIxps: false,
+      submarineCables: false,
+    };
     component.ngOnChanges({
       networkLayers: new SimpleChange(undefined, component.networkLayers, false),
     });
@@ -379,11 +425,40 @@ describe('GlobeViewComponent', () => {
     const { mock, state } = createGlobeMock();
     internals.globe = mock;
     internals.borderPaths = [
-      { kind: 'border', pnts: [[25, -125], [49, -67]], style: 'base' },
+      {
+        kind: 'border',
+        pnts: [
+          [25, -125],
+          [49, -67],
+        ],
+        style: 'base',
+      },
     ];
     internals.outagePoints = [
-      { ...makeDto({ id: 'aws', service: 'aws', title: 'AWS <Core>', status: 'down', latitude: 38.03, longitude: -78.5 }), markerId: 'aws', kind: 'outage' },
-      { ...makeDto({ id: 'vercel', service: 'vercel', title: 'Vercel', status: 'degraded', latitude: 52.52, longitude: 13.4 }), markerId: 'vercel', kind: 'outage' },
+      {
+        ...makeDto({
+          id: 'aws',
+          service: 'aws',
+          title: 'AWS <Core>',
+          status: 'down',
+          latitude: 38.03,
+          longitude: -78.5,
+        }),
+        markerId: 'aws',
+        kind: 'outage',
+      },
+      {
+        ...makeDto({
+          id: 'vercel',
+          service: 'vercel',
+          title: 'Vercel',
+          status: 'degraded',
+          latitude: 52.52,
+          longitude: 13.4,
+        }),
+        markerId: 'vercel',
+        kind: 'outage',
+      },
     ];
 
     component.networkLayers = {
@@ -463,25 +538,35 @@ describe('GlobeViewComponent', () => {
   });
 
   it('classifies software vs hardware WebGL renderer strings accurately', () => {
-    expect(isSoftwareWebGlRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)')).toBe(true);
+    expect(
+      isSoftwareWebGlRenderer(
+        'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
+      ),
+    ).toBe(true);
     expect(isSoftwareWebGlRenderer('Google SwiftShader')).toBe(true);
     expect(isSoftwareWebGlRenderer('Microsoft Basic Render Driver')).toBe(true);
-    expect(isSoftwareWebGlRenderer('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11, D3D11)')).toBe(true);
+    expect(
+      isSoftwareWebGlRenderer('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11, D3D11)'),
+    ).toBe(true);
     expect(isSoftwareWebGlRenderer('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(true);
     expect(isSoftwareWebGlRenderer('Mesa Software Rasterizer')).toBe(true);
     expect(isSoftwareWebGlRenderer('SOFTWARE')).toBe(true);
 
     expect(isSoftwareWebGlRenderer(null)).toBe(false);
     expect(isSoftwareWebGlRenderer('')).toBe(false);
-    expect(isSoftwareWebGlRenderer('ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe(false);
+    expect(
+      isSoftwareWebGlRenderer(
+        'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      ),
+    ).toBe(false);
     expect(isSoftwareWebGlRenderer('Apple M3')).toBe(false);
     expect(isSoftwareWebGlRenderer('Intel(R) Iris(R) Xe Graphics')).toBe(false);
   });
 
   it('enables software-WebGL low-power mode: caps pixelRatio to 1, skips Bloom, and skips 3D intro', () => {
     const internals = component as unknown as GlobeViewInternals;
-    const setPixelRatio = vi.fn();
-    const addPass = vi.fn();
+    const setPixelRatio = vi.fn<(...args: unknown[]) => unknown>();
+    const addPass = vi.fn<(...args: unknown[]) => unknown>();
     const scene = new THREE.Scene();
     scene.scale.setScalar(1e-6);
     scene.rotation.set(0, Math.PI, 0);
@@ -490,10 +575,10 @@ describe('GlobeViewComponent', () => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
     try {
       const glMock = {
-        getExtension: vi.fn((name: string) =>
+        getExtension: vi.fn<(...args: any[]) => any>((name: string) =>
           name === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null,
         ),
-        getParameter: vi.fn((param: number) =>
+        getParameter: vi.fn<(...args: any[]) => any>((param: number) =>
           param === 0x9246 ? 'ANGLE (Google, SwiftShader Device)' : null,
         ),
       };
@@ -535,7 +620,7 @@ describe('GlobeViewComponent', () => {
 
   it('falls back to hardware mode when WEBGL_debug_renderer_info is unavailable or throws', () => {
     const internals = component as unknown as GlobeViewInternals;
-    const setPixelRatio = vi.fn();
+    const setPixelRatio = vi.fn<(...args: unknown[]) => unknown>();
     const origDpr = window.devicePixelRatio;
     Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
     try {
@@ -604,15 +689,15 @@ describe('GlobeViewComponent', () => {
 
   it('skips 3D intro and hides loading overlay immediately when prefers-reduced-motion is active', () => {
     const origMatchMedia = globalThis.matchMedia;
-    globalThis.matchMedia = vi.fn((query: string) => ({
+    globalThis.matchMedia = vi.fn<(...args: any[]) => any>((query: string) => ({
       matches: query.includes('prefers-reduced-motion: reduce'),
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
+      addListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeListener: vi.fn<(...args: unknown[]) => unknown>(),
+      addEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      dispatchEvent: vi.fn<(...args: unknown[]) => unknown>(),
     })) as unknown as typeof matchMedia;
 
     try {
@@ -641,11 +726,13 @@ describe('GlobeViewComponent', () => {
     const origRaf = globalThis.requestAnimationFrame;
     const origCancelRaf = globalThis.cancelAnimationFrame;
     const rafQueue: FrameRequestCallback[] = [];
-    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    });
-    globalThis.cancelAnimationFrame = vi.fn();
+    globalThis.requestAnimationFrame = vi.fn<(...args: any[]) => any>(
+      (cb: FrameRequestCallback) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      },
+    );
+    globalThis.cancelAnimationFrame = vi.fn<(...args: unknown[]) => unknown>();
 
     try {
       const internals = component as unknown as GlobeViewInternals;
@@ -657,19 +744,19 @@ describe('GlobeViewComponent', () => {
       const origPaths = mock['pathsData'] as ReturnType<typeof vi.fn>;
       const origPoints = mock['pointsData'] as ReturnType<typeof vi.fn>;
       const origArcs = mock['arcsData'] as ReturnType<typeof vi.fn>;
-      mock['polygonsData'] = vi.fn((...args: unknown[]) => {
+      mock['polygonsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('polygons');
         return origPolygons(...args);
       });
-      mock['pathsData'] = vi.fn((...args: unknown[]) => {
+      mock['pathsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('paths');
         return origPaths(...args);
       });
-      mock['pointsData'] = vi.fn((...args: unknown[]) => {
+      mock['pointsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('points');
         return origPoints(...args);
       });
-      mock['arcsData'] = vi.fn((...args: unknown[]) => {
+      mock['arcsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('arcs');
         return origArcs(...args);
       });
@@ -678,7 +765,7 @@ describe('GlobeViewComponent', () => {
       mock['scene'] = () => scene;
       mock['camera'] = () => camera;
       mock['renderer'] = () => ({
-        render: vi.fn(() => {
+        render: vi.fn<(...args: any[]) => any>(() => {
           events.push('render');
         }),
       });
@@ -750,15 +837,15 @@ describe('GlobeViewComponent', () => {
   it('fades .globe-loading out over 250ms and cleans up fade timer on ngOnDestroy', () => {
     vi.useFakeTimers();
     const origMatchMedia = globalThis.matchMedia;
-    globalThis.matchMedia = vi.fn(() => ({
+    globalThis.matchMedia = vi.fn<(...args: any[]) => any>(() => ({
       matches: false,
       media: '',
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
+      addListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeListener: vi.fn<(...args: unknown[]) => unknown>(),
+      addEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      dispatchEvent: vi.fn<(...args: unknown[]) => unknown>(),
     })) as unknown as typeof matchMedia;
 
     try {

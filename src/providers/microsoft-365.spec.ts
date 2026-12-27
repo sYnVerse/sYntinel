@@ -48,7 +48,7 @@ describe('parseMicrosoft365Status', () => {
       'All monitored Microsoft 365 services (10/10) are operational.',
     );
     expect(out[0].thumbnail).toContain('thesvg@main/public/icons/microsoft-office/default.svg');
-    expect(Math.abs(out[0].latitude - 47.6740)).toBeLessThan(0.5);
+    expect(Math.abs(out[0].latitude - 47.674)).toBeLessThan(0.5);
     expect(Math.abs(out[0].longitude - -122.1215)).toBeLessThan(0.5);
   });
 
@@ -97,7 +97,9 @@ describe('parseMicrosoft365Status', () => {
     const out = parseMicrosoft365Status(entries, fixedNow, 210);
     expect(out.length).toBe(1);
     expect(out[0].status).toBe('down');
-    expect(out[0].description).toContain('Impacted (2/10): Microsoft Teams Free, Microsoft Copilot.');
+    expect(out[0].description).toContain(
+      'Impacted (2/10): Microsoft Teams Free, Microsoft Copilot.',
+    );
     expect(out[0].description).toContain('Copilot outage');
     expect(out[0].timestamp).toBe(Date.parse('2026-12-20T11:58:00Z'));
   });

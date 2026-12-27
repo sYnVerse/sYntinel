@@ -46,7 +46,12 @@ import { FocusLatencyCardComponent } from './focus-latency-card.component';
 import { FocusSlaCardComponent } from './focus-sla-card.component';
 
 const FOCUS_AUTO_REFRESH_MS = 60_000;
-const HISTORY_REFRESH_KEYS = ['selectedOutage', 'apiMode', 'currentSimulation', 'allOutages'] as const;
+const HISTORY_REFRESH_KEYS = [
+  'selectedOutage',
+  'apiMode',
+  'currentSimulation',
+  'allOutages',
+] as const;
 
 function hasChangedAfterInit(changes: SimpleChanges, key: string): boolean {
   return Boolean(changes[key] && !changes[key].firstChange);

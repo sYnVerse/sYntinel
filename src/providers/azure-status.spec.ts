@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  AZURE_REGION_COORDS,
-  AZURE_STATUS_PAGE_URL,
-  parseAzureRss,
-} from './azure-status';
+import { AZURE_REGION_COORDS, AZURE_STATUS_PAGE_URL, parseAzureRss } from './azure-status';
 import { decodeXmlEntities, parseRssFeed, stripHtmlTags } from './rss';
 
 describe('parseRssFeed helpers', () => {
@@ -20,9 +16,7 @@ describe('parseRssFeed helpers', () => {
     expect(stripHtmlTags('Before<script type="text/javascript">alert(1)</script >After')).toBe(
       'Before After',
     );
-    expect(stripHtmlTags('Top<style>body { color: red; }</style \t>Bottom')).toBe(
-      'Top Bottom',
-    );
+    expect(stripHtmlTags('Top<style>body { color: red; }</style \t>Bottom')).toBe('Top Bottom');
     expect(stripHtmlTags('Safe<scr<script>ipt>alert(1)</script>End')).toBe('Safe End');
     expect(stripHtmlTags('<h1>Title</h1><p>One</p><br><div>Two</div><li>Three</li>')).toBe(
       'Title One Two Three',
@@ -109,9 +103,9 @@ describe('parseAzureRss', () => {
     );
     expect(westEu.link).toBe('https://azure.status.microsoft/en-us/status#west-eu-1');
     expect(westEu.timestamp).toBe(Date.parse('Sun, 20 Dec 2026 11:40:00 GMT'));
-    expect(
-      Math.abs(westEu.latitude - AZURE_REGION_COORDS['west europe'].latitude),
-    ).toBeLessThan(0.5);
+    expect(Math.abs(westEu.latitude - AZURE_REGION_COORDS['west europe'].latitude)).toBeLessThan(
+      0.5,
+    );
 
     const paris = out.find((item) => item.id === 'azure-azure-paris-1')!;
     expect(paris.status).toBe('degraded');
@@ -124,7 +118,7 @@ describe('parseAzureRss', () => {
     expect(fallback.link).toBe(AZURE_STATUS_PAGE_URL);
     expect(fallback.timestamp).toBe(Date.parse('Sun, 20 Dec 2026 11:55:00 GMT'));
     // Falls back deterministically near Redmond HQ
-    expect(Math.abs(fallback.latitude - 47.6740)).toBeLessThan(0.5);
+    expect(Math.abs(fallback.latitude - 47.674)).toBeLessThan(0.5);
     expect(Math.abs(fallback.longitude - -122.1215)).toBeLessThan(0.5);
   });
 

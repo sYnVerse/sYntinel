@@ -21,28 +21,36 @@ export interface AzureRegionCoords {
 export const AZURE_REGION_COORDS: Record<string, AzureRegionCoords> = {
   'east us': { latitude: 37.3719, longitude: -79.8164, label: 'East US (Virginia)' },
   'east us 2': { latitude: 36.6681, longitude: -78.3889, label: 'East US 2 (Virginia)' },
-  'west us': { latitude: 37.7830, longitude: -122.4170, label: 'West US (California)' },
-  'west us 2': { latitude: 47.2330, longitude: -119.8520, label: 'West US 2 (Washington)' },
-  'west us 3': { latitude: 33.4484, longitude: -112.0740, label: 'West US 3 (Phoenix)' },
+  'west us': { latitude: 37.783, longitude: -122.417, label: 'West US (California)' },
+  'west us 2': { latitude: 47.233, longitude: -119.852, label: 'West US 2 (Washington)' },
+  'west us 3': { latitude: 33.4484, longitude: -112.074, label: 'West US 3 (Phoenix)' },
   'central us': { latitude: 41.5908, longitude: -93.6208, label: 'Central US (Iowa)' },
-  'north central us': { latitude: 41.8819, longitude: -87.6278, label: 'North Central US (Illinois)' },
-  'south central us': { latitude: 29.4167, longitude: -98.5000, label: 'South Central US (Texas)' },
+  'north central us': {
+    latitude: 41.8819,
+    longitude: -87.6278,
+    label: 'North Central US (Illinois)',
+  },
+  'south central us': { latitude: 29.4167, longitude: -98.5, label: 'South Central US (Texas)' },
   'west europe': { latitude: 52.3676, longitude: 4.9041, label: 'West Europe (Netherlands)' },
   'north europe': { latitude: 53.3478, longitude: -6.2597, label: 'North Europe (Ireland)' },
-  'uk south': { latitude: 50.9410, longitude: -0.7990, label: 'UK South (London)' },
-  'france central': { latitude: 46.3772, longitude: 2.3730, label: 'France Central (Paris)' },
-  'germany west central': { latitude: 50.1109, longitude: 8.6821, label: 'Germany West Central (Frankfurt)' },
+  'uk south': { latitude: 50.941, longitude: -0.799, label: 'UK South (London)' },
+  'france central': { latitude: 46.3772, longitude: 2.373, label: 'France Central (Paris)' },
+  'germany west central': {
+    latitude: 50.1109,
+    longitude: 8.6821,
+    label: 'Germany West Central (Frankfurt)',
+  },
   'southeast asia': { latitude: 1.3521, longitude: 103.8198, label: 'Southeast Asia (Singapore)' },
-  'east asia': { latitude: 22.2670, longitude: 114.1880, label: 'East Asia (Hong Kong)' },
-  'japan east': { latitude: 35.6800, longitude: 139.7700, label: 'Japan East (Tokyo)' },
-  'australia east': { latitude: -33.8600, longitude: 151.2094, label: 'Australia East (Sydney)' },
-  'canada central': { latitude: 43.6530, longitude: -79.3830, label: 'Canada Central (Toronto)' },
-  'brazil south': { latitude: -23.5500, longitude: -46.6330, label: 'Brazil South (São Paulo)' },
+  'east asia': { latitude: 22.267, longitude: 114.188, label: 'East Asia (Hong Kong)' },
+  'japan east': { latitude: 35.68, longitude: 139.77, label: 'Japan East (Tokyo)' },
+  'australia east': { latitude: -33.86, longitude: 151.2094, label: 'Australia East (Sydney)' },
+  'canada central': { latitude: 43.653, longitude: -79.383, label: 'Canada Central (Toronto)' },
+  'brazil south': { latitude: -23.55, longitude: -46.633, label: 'Brazil South (São Paulo)' },
   'central india': { latitude: 18.5822, longitude: 73.9197, label: 'Central India (Pune)' },
 };
 
 const AZURE_ANCHOR_REGIONS = ['east us', 'west europe', 'southeast asia'] as const;
-const AZURE_HQ_COORDS = { latitude: 47.6740, longitude: -122.1215, uncertaintyKm: 1500 };
+const AZURE_HQ_COORDS = { latitude: 47.674, longitude: -122.1215, uncertaintyKm: 1500 };
 
 const AZURE_DOWN_RE =
   /\b(outage|unavailable|down|critical|major service interruption|service interruption)\b/i;
@@ -134,7 +142,8 @@ export function parseAzureRss(
     const timestamp = Number.isFinite(parsedPubDate) ? parsedPubDate : channelTimestamp;
 
     const description = truncateText(
-      item.description || `Active Microsoft Azure ${status === 'down' ? 'outage' : 'degradation'} reported.`,
+      item.description ||
+        `Active Microsoft Azure ${status === 'down' ? 'outage' : 'degradation'} reported.`,
       280,
     );
 
@@ -147,7 +156,8 @@ export function parseAzureRss(
     const geoMatch = azureRegion ? null : geolocateFromText(combinedText, { jitter: false });
 
     const baseLat = azureRegion?.coords.latitude ?? geoMatch?.latitude ?? AZURE_HQ_COORDS.latitude;
-    const baseLng = azureRegion?.coords.longitude ?? geoMatch?.longitude ?? AZURE_HQ_COORDS.longitude;
+    const baseLng =
+      azureRegion?.coords.longitude ?? geoMatch?.longitude ?? AZURE_HQ_COORDS.longitude;
     const rangeKm = azureRegion || geoMatch ? 5 : 25;
     const uncertaintyKm = azureRegion
       ? 25

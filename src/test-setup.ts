@@ -5,10 +5,7 @@ import {
   platformBrowserDynamicTesting,
 } from '@angular/platform-browser-dynamic/testing';
 
-getTestBed().initTestEnvironment(
-  BrowserDynamicTestingModule,
-  platformBrowserDynamicTesting(),
-);
+getTestBed().initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
 
 // jsdom does not implement window.matchMedia; provide a minimal default mock for components.
 if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {

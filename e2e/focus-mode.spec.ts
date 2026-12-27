@@ -5,7 +5,12 @@ function buildMockHistoryPayload(
   baseMs: number,
   service: string | null,
   hours: number,
-  options?: { bucketCount?: number; summary?: string; uptimePercent?: number; totalSamples?: number },
+  options?: {
+    bucketCount?: number;
+    summary?: string;
+    uptimePercent?: number;
+    totalSamples?: number;
+  },
 ) {
   const bucketCount = options?.bucketCount ?? 0;
   const buckets = Array.from({ length: bucketCount }, (_, idx) => ({
@@ -91,7 +96,9 @@ test.describe('Focus Mode dashboard and transitions', () => {
     await expect(dashboard.locator('.focus-dashboard-status-tag')).toHaveText('1 DOWN');
     await expect(dashboard.locator('.node-dot')).toHaveCount(0);
     await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText('Up 2');
-    await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText('Degraded 2');
+    await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText(
+      'Degraded 2',
+    );
     await expect(dashboard.locator('[data-testid="focus-fleet-counts"]')).toContainText('Down 1');
     await expect(dashboard.locator('.log-line')).toHaveCount(3);
 
@@ -228,7 +235,9 @@ test.describe('Focus Mode dashboard and transitions', () => {
     const dashboard = page.getByRole('region', { name: 'Focus mode NOC dashboard' });
     await expect(dashboard).toBeVisible();
     await initialHistoryResponse;
-    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY', { timeout: 20_000 });
+    await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 24H HISTORY', {
+      timeout: 20_000,
+    });
     await expect(dashboard.locator('[data-testid="focus-sla-uptime"]')).toHaveText('98.3%');
     await expect(dashboard.locator('[data-testid="focus-sla-samples"]')).toHaveText('120');
     await expect(dashboard.locator('[data-testid="focus-sla-peak"]')).toHaveText('4,200 ms');
@@ -239,18 +248,28 @@ test.describe('Focus Mode dashboard and transitions', () => {
 
     await dashboard.getByRole('button', { name: 'Global Fleet' }).click();
     await expect(dashboard.locator('.focus-dashboard-title')).toHaveText('Global Network Systems');
-    await expect.poll(() => seenHistoryRequests.some((r) => r.service === null && r.hours === 24)).toBe(true);
+    await expect
+      .poll(() => seenHistoryRequests.some((r) => r.service === null && r.hours === 24))
+      .toBe(true);
 
     await dashboard.getByRole('button', { name: '7d' }).click();
     await expect(dashboard.locator('.focus-history-mode-badge')).toHaveText('LIVE 7D HISTORY');
-    await expect(dashboard.locator('.focus-no-incidents-badge')).toHaveText('No outages recorded in this window');
+    await expect(dashboard.locator('.focus-no-incidents-badge')).toHaveText(
+      'No outages recorded in this window',
+    );
     await expect(dashboard.locator('.focus-heartbeat-line')).toHaveCount(3);
-    await expect.poll(() => seenHistoryRequests.some((r) => r.service === null && r.hours === 168)).toBe(true);
+    await expect
+      .poll(() => seenHistoryRequests.some((r) => r.service === null && r.hours === 168))
+      .toBe(true);
 
     await dashboard.locator('.focus-service-pill[data-service-id="statuspage-slack"]').click();
     await expect(dashboard.locator('.focus-dashboard-title')).toHaveText('Slack');
     await expect(page).toHaveURL(/outage=statuspage-slack/);
-    await expect.poll(() => seenHistoryRequests.some((r) => r.service === 'statuspage-slack' && r.hours === 168)).toBe(true);
+    await expect
+      .poll(() =>
+        seenHistoryRequests.some((r) => r.service === 'statuspage-slack' && r.hours === 168),
+      )
+      .toBe(true);
 
     expect(consoleErrors).toEqual([]);
   });
@@ -259,9 +278,13 @@ test.describe('Focus Mode dashboard and transitions', () => {
     return page.evaluate(() => {
       const rectsOverlap = (a: DOMRect, b: DOMRect): boolean =>
         a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-      const gridRect = document.querySelector('.focus-dashboard-grid')?.getBoundingClientRect() ?? null;
-      const exitRect = document.querySelector('.focus-mode-launch--exit')?.getBoundingClientRect() ?? null;
-      const globeEl = document.querySelector('app-globe-view.globe-view--focus') as HTMLElement | null;
+      const gridRect =
+        document.querySelector('.focus-dashboard-grid')?.getBoundingClientRect() ?? null;
+      const exitRect =
+        document.querySelector('.focus-mode-launch--exit')?.getBoundingClientRect() ?? null;
+      const globeEl = document.querySelector(
+        'app-globe-view.globe-view--focus',
+      ) as HTMLElement | null;
       const globeVisible = Boolean(globeEl && getComputedStyle(globeEl).display !== 'none');
       const globeRect = globeVisible && globeEl ? globeEl.getBoundingClientRect() : null;
       return {
@@ -294,10 +317,19 @@ test.describe('Focus Mode dashboard and transitions', () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.waitForTimeout(100);
       const layout = await measureFocusLayout(page);
-      expect(layout.globeVisible, `mini-globe visibility at ${vp.width}x${vp.height}`).toBe(vp.expectMiniGlobeVisible);
-      expect(layout.globeOverlapsGrid, `mini-globe overlap at ${vp.width}x${vp.height}`).toBe(false);
-      expect(layout.exitOverlapsGrid, `exit button overlap at ${vp.width}x${vp.height}`).toBe(false);
-      expect(layout.overflowX, `horizontal overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1);
+      expect(layout.globeVisible, `mini-globe visibility at ${vp.width}x${vp.height}`).toBe(
+        vp.expectMiniGlobeVisible,
+      );
+      expect(layout.globeOverlapsGrid, `mini-globe overlap at ${vp.width}x${vp.height}`).toBe(
+        false,
+      );
+      expect(layout.exitOverlapsGrid, `exit button overlap at ${vp.width}x${vp.height}`).toBe(
+        false,
+      );
+      expect(
+        layout.overflowX,
+        `horizontal overflow at ${vp.width}x${vp.height}`,
+      ).toBeLessThanOrEqual(1);
     }
     await expect(page.getByRole('button', { name: 'Exit Focus mode' })).toBeVisible();
   });

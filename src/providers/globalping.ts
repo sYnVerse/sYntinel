@@ -94,7 +94,10 @@ export function pickGlobalpingBatch(
 ): GlobalpingTarget[] {
   if (targets.length === 0) return [];
   const interval = Math.max(1, Math.trunc(options?.intervalMinutes ?? GLOBALPING_INTERVAL_MINUTES));
-  const batchSize = Math.max(1, Math.min(targets.length, Math.trunc(options?.batchSize ?? GLOBALPING_BATCH_SIZE)));
+  const batchSize = Math.max(
+    1,
+    Math.min(targets.length, Math.trunc(options?.batchSize ?? GLOBALPING_BATCH_SIZE)),
+  );
   const cycleIndex = Math.floor(scheduledTimeMs / (interval * 60_000));
   const start = (cycleIndex * batchSize) % targets.length;
   const picked: GlobalpingTarget[] = [];
@@ -104,7 +107,9 @@ export function pickGlobalpingBatch(
   return picked;
 }
 
-export function mapProbeLocationToRegion(probe?: GlobalpingProbeResult['probe']): ProbeRegion | null {
+export function mapProbeLocationToRegion(
+  probe?: GlobalpingProbeResult['probe'],
+): ProbeRegion | null {
   const region = (probe?.region ?? '').toLowerCase();
   const continent = (probe?.continent ?? '').toUpperCase();
   if (region.includes('america') && (region.includes('north') || region.includes('northern'))) {
@@ -177,7 +182,10 @@ function evaluateHttpStatus(
   return 'ok';
 }
 
-function parsePingResult(result: GlobalpingProbeResult['result'], rawStatus: string): ParsedProbeValues {
+function parsePingResult(
+  result: GlobalpingProbeResult['result'],
+  rawStatus: string,
+): ParsedProbeValues {
   const rttMs = toNonNegativeInt(result?.stats?.avg);
   const packetLoss = toPacketLoss(result?.stats?.loss);
   return {
@@ -187,11 +195,15 @@ function parsePingResult(result: GlobalpingProbeResult['result'], rawStatus: str
   };
 }
 
-function parseHttpResult(result: GlobalpingProbeResult['result'], rawStatus: string): ParsedProbeValues {
+function parseHttpResult(
+  result: GlobalpingProbeResult['result'],
+  rawStatus: string,
+): ParsedProbeValues {
   const firstByte = result?.timings?.firstByte;
-  const timing = typeof firstByte === 'number' && Number.isFinite(firstByte)
-    ? firstByte
-    : result?.timings?.total;
+  const timing =
+    typeof firstByte === 'number' && Number.isFinite(firstByte)
+      ? firstByte
+      : result?.timings?.total;
   const rttMs = toNonNegativeInt(timing);
   return {
     rttMs,
@@ -391,7 +403,16 @@ export async function persistRegionalProbeMetrics(
   const statements = metrics.map((m) =>
     db
       .prepare(upsertSql)
-      .bind(m.serviceId, m.region, m.target, m.protocol, m.rttMs, m.packetLoss, m.status, m.measuredAt),
+      .bind(
+        m.serviceId,
+        m.region,
+        m.target,
+        m.protocol,
+        m.rttMs,
+        m.packetLoss,
+        m.status,
+        m.measuredAt,
+      ),
   );
   await db.batch(statements);
 }

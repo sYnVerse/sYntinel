@@ -103,8 +103,8 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     statusPageUrl: 'https://www.vercel-status.com',
     probeTarget: 'vercel.com',
     probeType: 'http',
-    latitude: 52.5200,
-    longitude: 13.4050,
+    latitude: 52.52,
+    longitude: 13.405,
   },
   {
     slug: 'discord',
@@ -120,7 +120,7 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     summaryUrl: 'https://status.digitalocean.com/api/v2/summary.json',
     statusPageUrl: 'https://status.digitalocean.com',
     latitude: 40.7128,
-    longitude: -74.0060,
+    longitude: -74.006,
   },
   {
     slug: 'figma',
@@ -208,7 +208,7 @@ export const STATUSPAGE_PROVIDERS: readonly StatuspageProvider[] = [
     summaryUrl: 'https://status.expo.dev/api/v2/summary.json',
     statusPageUrl: 'https://status.expo.dev',
     latitude: 37.4419,
-    longitude: -122.1430,
+    longitude: -122.143,
   },
 ];
 
@@ -268,7 +268,12 @@ function findAffectedComponentLocation(components: unknown) {
     const name = comp.name!.trim();
     const located = geolocateFromText(name, { jitter: false });
     if (located) {
-      return applyDeterministicJitter(located.latitude, located.longitude, 2.5, `statuspage-comp-${name}`);
+      return applyDeterministicJitter(
+        located.latitude,
+        located.longitude,
+        2.5,
+        `statuspage-comp-${name}`,
+      );
     }
   }
   return null;
@@ -287,7 +292,10 @@ function buildActiveIncidentDescription(
   if (name && updateBody) {
     return truncateText(`${name}: ${updateBody}`, 280);
   }
-  return truncateText(name || updateBody || fallbackDescription || 'Active incident reported.', 280);
+  return truncateText(
+    name || updateBody || fallbackDescription || 'Active incident reported.',
+    280,
+  );
 }
 
 function defaultStatusDescription(status: OutageStatus): string {
@@ -383,10 +391,20 @@ export function parseStatuspageSummary(
   const data: StatuspageSummary = isObjectRecord(json) ? (json as StatuspageSummary) : {};
   const activeIncident = getLatestActiveIncident(data.incidents);
   const status = resolveStatuspageStatus(data, activeIncident);
-  const { description, link } = buildSummaryDescriptionAndLink(provider, data, activeIncident, status);
+  const { description, link } = buildSummaryDescriptionAndLink(
+    provider,
+    data,
+    activeIncident,
+    status,
+  );
   const loc =
     findAffectedComponentLocation(data.components) ??
-    applyDeterministicJitter(provider.latitude, provider.longitude, 35, `statuspage-${provider.slug}`);
+    applyDeterministicJitter(
+      provider.latitude,
+      provider.longitude,
+      35,
+      `statuspage-${provider.slug}`,
+    );
   const parsedUpdated = parseIsoTimestamp(data.page?.updated_at);
 
   return {

@@ -60,22 +60,65 @@ function createInMemoryD1(): {
         'INSERT INTO service_latest_status (service_id, status, recorded_at) VALUES (?, ?, ?) ON CONFLICT(service_id) DO UPDATE',
       )
     ) {
-      const [service_id, status, recorded_at] = params as [string, 'up' | 'degraded' | 'down', number];
+      const [service_id, status, recorded_at] = params as [
+        string,
+        'up' | 'degraded' | 'down',
+        number,
+      ];
       latestStatuses.set(service_id, { service_id, status, recorded_at });
       return { success: true, results: [] };
     }
     if (normalized.startsWith('INSERT INTO status_snapshots')) {
       const [service_id, service_name, provider, status, latency_ms, recorded_at] = params as [
-        string, string, string, 'up' | 'degraded' | 'down', number, number,
+        string,
+        string,
+        string,
+        'up' | 'degraded' | 'down',
+        number,
+        number,
       ];
-      snapshots.push({ id: nextSnapshotId++, service_id, service_name, provider, status, latency_ms, recorded_at });
+      snapshots.push({
+        id: nextSnapshotId++,
+        service_id,
+        service_name,
+        provider,
+        status,
+        latency_ms,
+        recorded_at,
+      });
       return { success: true, results: [] };
     }
     if (normalized.startsWith('INSERT INTO status_transitions')) {
-      const [service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at] = params as [
-        string, string, string, 'up' | 'degraded' | 'down' | null, 'up' | 'degraded' | 'down', number, string, number,
+      const [
+        service_id,
+        service_name,
+        provider,
+        previous_status,
+        next_status,
+        latency_ms,
+        summary,
+        transitioned_at,
+      ] = params as [
+        string,
+        string,
+        string,
+        'up' | 'degraded' | 'down' | null,
+        'up' | 'degraded' | 'down',
+        number,
+        string,
+        number,
       ];
-      transitions.push({ id: nextTransitionId++, service_id, service_name, provider, previous_status, next_status, latency_ms, summary, transitioned_at });
+      transitions.push({
+        id: nextTransitionId++,
+        service_id,
+        service_name,
+        provider,
+        previous_status,
+        next_status,
+        latency_ms,
+        summary,
+        transitioned_at,
+      });
       return { success: true, results: [] };
     }
     if (normalized.startsWith('DELETE FROM status_snapshots WHERE recorded_at < ?')) {
@@ -93,13 +136,19 @@ function createInMemoryD1(): {
 
   const handleRead = (normalized: string, params: unknown[]): D1Result<any> | null => {
     if (normalized === 'SELECT service_id, status FROM service_latest_status') {
-      const results = Array.from(latestStatuses.values()).map((r) => ({ service_id: r.service_id, status: r.status }));
+      const results = Array.from(latestStatuses.values()).map((r) => ({
+        service_id: r.service_id,
+        status: r.status,
+      }));
       return { success: true, results };
     }
     if (normalized.includes('FROM status_snapshots WHERE service_id = ?')) {
       const [serviceId, startMs, endMs] = params as [string, number, number];
       const results = snapshots
-        .filter((row) => row.service_id === serviceId && row.recorded_at >= startMs && row.recorded_at <= endMs)
+        .filter(
+          (row) =>
+            row.service_id === serviceId && row.recorded_at >= startMs && row.recorded_at <= endMs,
+        )
         .sort((a, b) => a.recorded_at - b.recorded_at || a.id - b.id);
       return { success: true, results };
     }
@@ -113,7 +162,12 @@ function createInMemoryD1(): {
     if (normalized.includes('FROM status_transitions WHERE service_id = ?')) {
       const [serviceId, startMs, endMs, limit] = params as [string, number, number, number];
       const results = transitions
-        .filter((row) => row.service_id === serviceId && row.transitioned_at >= startMs && row.transitioned_at <= endMs)
+        .filter(
+          (row) =>
+            row.service_id === serviceId &&
+            row.transitioned_at >= startMs &&
+            row.transitioned_at <= endMs,
+        )
         .sort((a, b) => b.transitioned_at - a.transitioned_at || b.id - a.id)
         .slice(0, limit);
       return { success: true, results };
@@ -143,7 +197,7 @@ function createInMemoryD1(): {
     bind: (...values: unknown[]) => makeStmt(query, values),
     all: async <T = Record<string, unknown>>() => execute(query, params) as D1Result<T>,
     first: async <T = Record<string, unknown>>() =>
-      ((execute(query, params).results[0] ?? null) as T | null),
+      (execute(query, params).results[0] ?? null) as T | null,
     run: async () => execute(query, params),
   });
 
@@ -326,9 +380,13 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       baseNow,
     );
     expect(first).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
-    expect(store.queries.some((q) => q.startsWith('SELECT') && q.includes('status_snapshots'))).toBe(false);
+    expect(
+      store.queries.some((q) => q.startsWith('SELECT') && q.includes('status_snapshots')),
+    ).toBe(false);
     expect(store.queries).toContain('SELECT service_id, status FROM service_latest_status');
-    expect(store.queries.some((q) => q.startsWith('INSERT INTO service_latest_status'))).toBe(false);
+    expect(store.queries.some((q) => q.startsWith('INSERT INTO service_latest_status'))).toBe(
+      false,
+    );
 
     const beforeBrandNew = store.queries.length;
     const brandNew = await recordOutageSnapshots(
@@ -338,7 +396,11 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       baseNow + 2 * 60_000,
     );
     expect(brandNew).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
-    expect(store.queries.slice(beforeBrandNew).filter((q) => q.startsWith('INSERT INTO service_latest_status')).length).toBe(1);
+    expect(
+      store.queries
+        .slice(beforeBrandNew)
+        .filter((q) => q.startsWith('INSERT INTO service_latest_status')).length,
+    ).toBe(1);
     expect(store.latestStatuses.get('cloudflare')?.status).toBe('up');
   });
 
@@ -361,7 +423,11 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       baseNow + 5 * 60_000,
     );
     expect(batch).toEqual({ snapshotsInserted: 2, transitionsInserted: 2 });
-    expect(store.queries.slice(beforeBatch).filter((q) => q.startsWith('INSERT INTO service_latest_status')).length).toBe(2);
+    expect(
+      store.queries
+        .slice(beforeBatch)
+        .filter((q) => q.startsWith('INSERT INTO service_latest_status')).length,
+    ).toBe(2);
     expect(store.transitions.map((t) => [t.previous_status, t.next_status])).toEqual([
       ['down', 'degraded'],
       ['degraded', 'up'],
@@ -375,7 +441,11 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       baseNow + 10 * 60_000,
     );
     expect(unchanged).toEqual({ snapshotsInserted: 1, transitionsInserted: 0 });
-    expect(store.queries.slice(beforeUnchanged).some((q) => q.startsWith('INSERT INTO service_latest_status'))).toBe(false);
+    expect(
+      store.queries
+        .slice(beforeUnchanged)
+        .some((q) => q.startsWith('INSERT INTO service_latest_status')),
+    ).toBe(false);
     expect(store.latestStatuses.get('github')?.recorded_at).toBe(baseNow + 5 * 60_000);
   });
 
@@ -430,7 +500,12 @@ describe('history persistence and aggregation (src/history.ts)', () => {
       },
     ];
     for (const batch of batches) {
-      await recordOutageSnapshots(store.db, batch.outages, 'public-feeds', baseNow + batch.offsetMs);
+      await recordOutageSnapshots(
+        store.db,
+        batch.outages,
+        'public-feeds',
+        baseNow + batch.offsetMs,
+      );
     }
     return store;
   }

@@ -81,9 +81,7 @@ describe('FocusIncidentLogComponent', () => {
     component.hasLiveHistory = true;
     component.logSeverity = 'down';
     component.transitions = [];
-    component.recentHeartbeats = [
-      { time: '12:00:00', latencyMs: 75, status: 'up' },
-    ];
+    component.recentHeartbeats = [{ time: '12:00:00', latencyMs: 75, status: 'up' }];
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;

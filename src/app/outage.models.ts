@@ -39,6 +39,6 @@ export function toGlobeOutagePoint(d: OutageDto): GlobeOutagePoint | null {
   return {
     ...d,
     markerId: d.id,
-    kind: 'outage' as const
+    kind: 'outage' as const,
   };
 }

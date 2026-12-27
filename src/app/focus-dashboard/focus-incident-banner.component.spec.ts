@@ -8,8 +8,9 @@ describe('FocusIncidentBannerComponent', () => {
       imports: [FocusIncidentBannerComponent],
     }).compileComponents();
 
-    const fixture: ComponentFixture<FocusIncidentBannerComponent> =
-      TestBed.createComponent(FocusIncidentBannerComponent);
+    const fixture: ComponentFixture<FocusIncidentBannerComponent> = TestBed.createComponent(
+      FocusIncidentBannerComponent,
+    );
     const component = fixture.componentInstance;
 
     component.incident = {

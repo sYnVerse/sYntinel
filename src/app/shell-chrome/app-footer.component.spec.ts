@@ -8,7 +8,8 @@ describe('AppFooterComponent', () => {
       imports: [AppFooterComponent],
     }).compileComponents();
 
-    const fixture: ComponentFixture<AppFooterComponent> = TestBed.createComponent(AppFooterComponent);
+    const fixture: ComponentFixture<AppFooterComponent> =
+      TestBed.createComponent(AppFooterComponent);
     fixture.detectChanges();
 
     const footer = fixture.nativeElement.querySelector('.app-footer-overlay') as HTMLElement;

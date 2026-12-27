@@ -18,7 +18,7 @@ export interface AwsRegionCoords {
 }
 
 export const AWS_REGION_COORDS: Record<string, AwsRegionCoords> = {
-  'us-east-1': { latitude: 38.0336, longitude: -78.5080, label: 'us-east-1 (N. Virginia)' },
+  'us-east-1': { latitude: 38.0336, longitude: -78.508, label: 'us-east-1 (N. Virginia)' },
   'us-east-2': { latitude: 40.4173, longitude: -82.9071, label: 'us-east-2 (Ohio)' },
   'us-west-1': { latitude: 37.3541, longitude: -121.9552, label: 'us-west-1 (N. California)' },
   'us-west-2': { latitude: 45.8399, longitude: -119.7006, label: 'us-west-2 (Oregon)' },
@@ -29,10 +29,10 @@ export const AWS_REGION_COORDS: Record<string, AwsRegionCoords> = {
   'eu-central-1': { latitude: 50.1109, longitude: 8.6821, label: 'eu-central-1 (Frankfurt)' },
   'eu-north-1': { latitude: 59.3293, longitude: 18.0686, label: 'eu-north-1 (Stockholm)' },
   'ap-northeast-1': { latitude: 35.6762, longitude: 139.6503, label: 'ap-northeast-1 (Tokyo)' },
-  'ap-northeast-2': { latitude: 37.5665, longitude: 126.9780, label: 'ap-northeast-2 (Seoul)' },
+  'ap-northeast-2': { latitude: 37.5665, longitude: 126.978, label: 'ap-northeast-2 (Seoul)' },
   'ap-southeast-1': { latitude: 1.3521, longitude: 103.8198, label: 'ap-southeast-1 (Singapore)' },
   'ap-southeast-2': { latitude: -33.8688, longitude: 151.2093, label: 'ap-southeast-2 (Sydney)' },
-  'ap-south-1': { latitude: 19.0760, longitude: 72.8777, label: 'ap-south-1 (Mumbai)' },
+  'ap-south-1': { latitude: 19.076, longitude: 72.8777, label: 'ap-south-1 (Mumbai)' },
   'sa-east-1': { latitude: -23.5505, longitude: -46.6333, label: 'sa-east-1 (São Paulo)' },
   'me-central-1': { latitude: 25.2048, longitude: 55.2708, label: 'me-central-1 (UAE)' },
   'me-south-1': { latitude: 26.0667, longitude: 50.5577, label: 'me-south-1 (Bahrain)' },
@@ -40,7 +40,7 @@ export const AWS_REGION_COORDS: Record<string, AwsRegionCoords> = {
 };
 
 const AWS_ANCHOR_REGIONS = ['us-east-1', 'eu-west-1', 'ap-northeast-1'] as const;
-const AWS_GLOBAL_COORDS = { latitude: 38.0336, longitude: -78.5080, uncertaintyKm: 1500 };
+const AWS_GLOBAL_COORDS = { latitude: 38.0336, longitude: -78.508, uncertaintyKm: 1500 };
 
 export interface AwsEventLogEntry {
   message?: string;
@@ -64,10 +64,7 @@ export interface AwsHealthEvent {
  * Decodes AWS Health JSON payloads which are served as UTF-16 (`charset=utf-16`),
  * with automatic BOM detection and UTF-8 fallback.
  */
-export function decodeAwsEventsBuffer(
-  buffer: ArrayBuffer,
-  contentType?: string | null,
-): unknown {
+export function decodeAwsEventsBuffer(buffer: ArrayBuffer, contentType?: string | null): unknown {
   const bytes = new Uint8Array(buffer);
   const ct = (contentType ?? '').toLowerCase();
   const hasUtf16LeBom = bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe;
@@ -213,7 +210,10 @@ function buildAwsEventDescription(
   status: OutageStatus,
 ): string {
   const fallback = `Active AWS ${status === 'down' ? 'outage' : 'degradation'} reported.`;
-  return truncateText(firstTrimmed(latestLog?.message, latestLog?.summary, event.summary) || fallback, 280);
+  return truncateText(
+    firstTrimmed(latestLog?.message, latestLog?.summary, event.summary) || fallback,
+    280,
+  );
 }
 
 function buildAwsEventIdSeed(

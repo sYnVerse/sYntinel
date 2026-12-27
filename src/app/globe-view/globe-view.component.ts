@@ -19,19 +19,9 @@ import type { GlobeInstance } from 'globe.gl';
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { environment } from '../../environments/environment';
-import {
-  mapPointMarkerId,
-  type GlobeMapPoint,
-} from '../globe-map.models';
-import {
-  type GlobeOutagePoint,
-  type OutageDto,
-  toGlobeOutagePoint,
-} from '../outage.models';
-import {
-  createDayNightGlobeMaterial,
-  sunSubSolarPoint,
-} from './day-night-globe';
+import { mapPointMarkerId, type GlobeMapPoint } from '../globe-map.models';
+import { type GlobeOutagePoint, type OutageDto, toGlobeOutagePoint } from '../outage.models';
+import { createDayNightGlobeMaterial, sunSubSolarPoint } from './day-night-globe';
 import {
   buildBlastRadiusArcs,
   CLOUD_REGIONS_AND_IXPS,
@@ -312,12 +302,16 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private handlePreloadedGlobe(el: HTMLElement, preload: GlobeAssetPreload | null): void {
     if (!this.alive) {
       preload?.disposeTextures();
-      this.ngZone.run(() => { this.globeLoading = false; });
+      this.ngZone.run(() => {
+        this.globeLoading = false;
+      });
       return;
     }
     if (!preload) {
       console.error('Globe preload failed; skipping globe init.');
-      this.ngZone.run(() => { this.globeLoading = false; });
+      this.ngZone.run(() => {
+        this.globeLoading = false;
+      });
       return;
     }
     this.countryFeatures = preload.countryFeatures;
@@ -402,24 +396,29 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     if (isInitial) this.outagesInitialFetchCompleted = true;
     this.outagePoints = [];
     this.syncBlastRadiusLayerIfActive();
-    this.ngZone.run(() => this.outagesCatalogChange.emit({
-      outages: [],
-      mode: 'unavailable',
-      provider: 'unavailable',
-    }));
+    this.ngZone.run(() =>
+      this.outagesCatalogChange.emit({
+        outages: [],
+        mode: 'unavailable',
+        provider: 'unavailable',
+      }),
+    );
   }
 
   private applyOutagesResponse(response: HttpResponse<OutageDto[]>, isInitial: boolean): void {
-    const mode = (response.headers.get('X-sYntinel-Mode') as 'live' | 'simulated' | null) || 'simulated';
+    const mode =
+      (response.headers.get('X-sYntinel-Mode') as 'live' | 'simulated' | null) || 'simulated';
     const provider = response.headers.get('X-sYntinel-Provider') || 'simulated';
 
     this.outagePoints = this.outageDtosToPoints(response.body || []);
     if (isInitial) this.outagesInitialFetchCompleted = true;
-    this.ngZone.run(() => this.outagesCatalogChange.emit({
-      outages: this.outagePoints.slice(),
-      mode,
-      provider,
-    }));
+    this.ngZone.run(() =>
+      this.outagesCatalogChange.emit({
+        outages: this.outagePoints.slice(),
+        mode,
+        provider,
+      }),
+    );
     if (this.globe) {
       this.refreshMapMarkersOnGlobe();
       this.syncBlastRadiusLayerIfActive();
@@ -448,9 +447,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   }
 
   private outageDtosToPoints(rows: OutageDto[]): GlobeOutagePoint[] {
-    return rows
-      .map((r) => toGlobeOutagePoint(r))
-      .filter((p): p is GlobeOutagePoint => p !== null);
+    return rows.map((r) => toGlobeOutagePoint(r)).filter((p): p is GlobeOutagePoint => p !== null);
   }
 
   private startOutagesRefreshTimer(): void {
@@ -482,7 +479,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     });
     globe.onCustomLayerClick((point) => {
       const p = point as GlobeMapPoint | null;
-      if (p) void this.onMapMarkerClicked(p);
+      if (p) this.onMapMarkerClicked(p);
     });
     globe.onCustomLayerHover((point) => this.handleCustomLayerHover(point));
   }
@@ -683,8 +680,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       r.setPixelRatio(1);
       return;
     }
-    const dpr =
-      typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     r.setPixelRatio(Math.min(dpr, 1.5));
   }
 
@@ -757,9 +753,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       gain.value = this.focusMode ? this.focusGlobeLuminanceGain : 1.0;
     }
     if (cap) {
-      cap.value = this.focusMode
-        ? this.focusGlobeDayTextureCap
-        : this.globeDayTextureBloomCap;
+      cap.value = this.focusMode ? this.focusGlobeDayTextureCap : this.globeDayTextureBloomCap;
     }
     this.dayNightMaterial = mat;
   }
@@ -835,9 +829,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private applyCloudRegionsLayer(globe: GlobeInstance): void {
     const nodes =
-      !this.focusMode && this.networkLayers.cloudRegionsIxps
-        ? [...CLOUD_REGIONS_AND_IXPS]
-        : [];
+      !this.focusMode && this.networkLayers.cloudRegionsIxps ? [...CLOUD_REGIONS_AND_IXPS] : [];
     globe
       .pointsData(nodes)
       .pointLat('lat')
@@ -971,11 +963,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     const theta = THREE.MathUtils.degToRad(90 - coords.lng);
     const r = globeRadius * (1 + coords.relAltitude);
     const sinPhi = Math.sin(phi);
-    target.set(
-      r * sinPhi * Math.cos(theta),
-      r * Math.cos(phi),
-      r * sinPhi * Math.sin(theta),
-    );
+    target.set(r * sinPhi * Math.cos(theta), r * Math.cos(phi), r * sinPhi * Math.sin(theta));
   }
 
   private getMarkerHitMaterial(): THREE.MeshBasicMaterial {
@@ -1035,10 +1023,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.applyOutageMarkerAppearance(visMat, d);
     const vis = new THREE.Mesh(geom, visMat);
     vis.name = this.outageMarkerVisibleName;
-    const customRing = new THREE.Mesh(
-      this.getCustomRingGeometry(),
-      this.getCustomRingMaterial(),
-    );
+    const customRing = new THREE.Mesh(this.getCustomRingGeometry(), this.getCustomRingMaterial());
     customRing.name = this.outageMarkerCustomRingName;
     customRing.visible = this.isCustomServiceMarker(d);
     group.add(hit);
@@ -1050,21 +1035,17 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private outageMarkerHighlighted(d: GlobeOutagePoint): boolean {
     return (
       d.markerId === this.hoveredMarkerId ||
-      (this.selectedOutage !== null &&
-        d.markerId === this.selectedOutage.markerId)
+      (this.selectedOutage !== null && d.markerId === this.selectedOutage.markerId)
     );
   }
 
-  private applyOutageMarkerAppearance(
-    mat: THREE.MeshLambertMaterial,
-    d: GlobeOutagePoint,
-  ): void {
+  private applyOutageMarkerAppearance(mat: THREE.MeshLambertMaterial, d: GlobeOutagePoint): void {
     const highlighted = this.outageMarkerHighlighted(d);
 
     // Status colors (hex so THREE.Color does not warn about ignored alpha)
-    const colorDown = '#ef4444';      // Vibrant red
-    const colorDegraded = '#f59e0b';  // Vibrant orange
-    const colorUp = '#10b981';        // Clean green
+    const colorDown = '#ef4444'; // Vibrant red
+    const colorDegraded = '#f59e0b'; // Vibrant orange
+    const colorUp = '#10b981'; // Clean green
 
     const hoverDown = '#ff6464';
     const hoverDegraded = '#ffc850';
@@ -1085,30 +1066,21 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     mat.emissive.copy(mat.color);
     mat.emissiveIntensity = highlighted
       ? this.outageMarkerHoverEmissiveIntensity
-      : (d.status === 'down' ? 1.5 : this.outageMarkerEmissiveIntensity);
+      : d.status === 'down'
+        ? 1.5
+        : this.outageMarkerEmissiveIntensity;
   }
 
-  private updateMapMarkerGroup(
-    group: THREE.Group,
-    d: GlobeMapPoint,
-    globeRadius: number,
-  ): void {
-    const vis = group.getObjectByName(
-      this.outageMarkerVisibleName,
-    ) as THREE.Mesh | undefined;
-    const hit = group.getObjectByName(
-      this.outageMarkerHitName,
-    ) as THREE.Mesh | undefined;
+  private updateMapMarkerGroup(group: THREE.Group, d: GlobeMapPoint, globeRadius: number): void {
+    const vis = group.getObjectByName(this.outageMarkerVisibleName) as THREE.Mesh | undefined;
+    const hit = group.getObjectByName(this.outageMarkerHitName) as THREE.Mesh | undefined;
     if (!vis || !hit) return;
 
     const mat = vis.material as THREE.MeshLambertMaterial;
     this.applyOutageMarkerAppearance(mat, d);
 
     const baseR = this.currentMarkerBaseRadius();
-    const hoverR = Math.min(
-      this.markerRadiusMax * 1.1,
-      baseR * this.markerHoverScale,
-    );
+    const hoverR = Math.min(this.markerRadiusMax * 1.1, baseR * this.markerHoverScale);
     const pxPerDeg = (2 * Math.PI * globeRadius) / 360;
 
     this.polarToPosition(
@@ -1134,9 +1106,9 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
       rs * this.markerHitTargetRadiusFactor,
       h * this.markerHitTargetHeightFactor,
     );
-    const customRing = group.getObjectByName(
-      this.outageMarkerCustomRingName,
-    ) as THREE.Mesh | undefined;
+    const customRing = group.getObjectByName(this.outageMarkerCustomRingName) as
+      | THREE.Mesh
+      | undefined;
     if (customRing) {
       customRing.visible = this.isCustomServiceMarker(d);
       customRing.scale.set(rs, rs, 1);
@@ -1184,9 +1156,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
   private tryEmitInitialOutageQuery(): void {
     if (this.initialOutageHandled || !this.initialOutageQuery?.trim()) return;
     const q = this.initialOutageQuery.trim().toLowerCase();
-    const match = this.outagePoints.find(
-      (o) => o.markerId.toLowerCase() === q,
-    );
+    const match = this.outagePoints.find((o) => o.markerId.toLowerCase() === q);
     if (match) {
       this.initialOutageHandled = true;
       this.ngZone.run(() => this.outageSelected.emit(match));
@@ -1256,36 +1226,33 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
 
   private maxPointAltitudeForFocusZoom(): number {
     const focusAlt = this.focusOutageCameraAltitude();
-    return Math.max(
-      this.markerAltitudeMin + 1e-4,
-      focusAlt - this.markerAltitudeFocusClearance,
-    );
+    return Math.max(this.markerAltitudeMin + 1e-4, focusAlt - this.markerAltitudeFocusClearance);
   }
 
   private latencyToPointAltitude(latencyMs: number): number {
     const l0 = Number.isFinite(latencyMs) ? Math.max(0, latencyMs) : 0;
     const minLatency = 30;
     const maxLatency = 5000;
-    
+
     const l = Math.min(Math.max(l0, minLatency), maxLatency);
-    
+
     const h0 = this.markerAltitudeMin;
     const h1 = Math.min(this.markerAltitudeMax, this.maxPointAltitudeForFocusZoom());
-    
+
     const lThreshold = 300;
     const span = h1 - h0;
     const hLinearTop = h0 + 0.35 * span; // 35% height for latency up to 300ms
-    
+
     if (l <= lThreshold) {
       const t = (l - minLatency) / (lThreshold - minLatency);
       return h0 + Math.max(0, t) * (hLinearTop - h0);
     }
-    
+
     const logLo = Math.log10(lThreshold);
     const logHi = Math.log10(maxLatency);
     const denom = logHi - logLo;
     const tLog = denom > 0 ? (Math.log10(l) - logLo) / denom : 1;
-    
+
     return hLinearTop + THREE.MathUtils.clamp(tLog, 0, 1) * (h1 - hLinearTop);
   }
 }

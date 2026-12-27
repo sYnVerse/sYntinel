@@ -66,9 +66,7 @@ export function detectSoftwareWebGl(renderer: THREE.WebGLRenderer): boolean {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     if (!ext) return false;
     const rendererName = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-    return isSoftwareWebGlRenderer(
-      typeof rendererName === 'string' ? rendererName : null,
-    );
+    return isSoftwareWebGlRenderer(typeof rendererName === 'string' ? rendererName : null);
   } catch {
     return false;
   }
@@ -76,8 +74,7 @@ export function detectSoftwareWebGl(renderer: THREE.WebGLRenderer): boolean {
 
 export function prefersReducedMotion(): boolean {
   return (
-    typeof matchMedia !== 'undefined' &&
-    matchMedia('(prefers-reduced-motion: reduce)').matches
+    typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
   );
 }
 

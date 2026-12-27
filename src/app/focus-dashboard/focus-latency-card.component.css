@@ -46,13 +46,13 @@
   white-space: nowrap;
 }
 
-.focus-card-mode-tag[data-history-mode="live"] {
+.focus-card-mode-tag[data-history-mode='live'] {
   color: var(--color-status-up-light);
   border-color: rgba(16, 185, 129, 0.45);
   background: rgba(16, 185, 129, 0.12);
 }
 
-.focus-card-mode-tag[data-history-mode="simulated"] {
+.focus-card-mode-tag[data-history-mode='simulated'] {
   color: var(--color-status-degraded-light);
   border-color: rgba(245, 158, 11, 0.35);
   background: rgba(245, 158, 11, 0.1);
@@ -97,12 +97,12 @@
   opacity: 0.88;
 }
 
-.bar-sim[data-bar-status="degraded"] {
-  background: linear-gradient(180deg, var(--color-status-degraded), #D97706);
+.bar-sim[data-bar-status='degraded'] {
+  background: linear-gradient(180deg, var(--color-status-degraded), #d97706);
 }
 
-.bar-sim[data-bar-status="down"] {
-  background: linear-gradient(180deg, var(--color-status-down), #DC2626);
+.bar-sim[data-bar-status='down'] {
+  background: linear-gradient(180deg, var(--color-status-down), #dc2626);
 }
 
 /* 30-bucket D1 uptime strip */
@@ -134,22 +134,22 @@
   transition: background-color 0.2s ease;
 }
 
-.focus-uptime-cell[data-cell-status="up"] {
+.focus-uptime-cell[data-cell-status='up'] {
   background: rgba(16, 185, 129, 0.32);
   border: 1px solid rgba(16, 185, 129, 0.45);
 }
 
-.focus-uptime-cell[data-cell-status="degraded"] {
+.focus-uptime-cell[data-cell-status='degraded'] {
   background: rgba(245, 158, 11, 0.38);
   border: 1px solid rgba(245, 158, 11, 0.55);
 }
 
-.focus-uptime-cell[data-cell-status="down"] {
+.focus-uptime-cell[data-cell-status='down'] {
   background: rgba(239, 68, 68, 0.46);
   border: 1px solid rgba(239, 68, 68, 0.65);
 }
 
-.focus-uptime-cell[data-cell-status="unknown"] {
+.focus-uptime-cell[data-cell-status='unknown'] {
   background: rgba(148, 163, 184, 0.12);
   border: 1px solid rgba(148, 163, 184, 0.24);
 }
