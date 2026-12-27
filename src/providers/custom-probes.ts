@@ -218,7 +218,7 @@ function isTimeoutError(err: unknown): boolean {
   if (!(err instanceof Object) || !('name' in err)) {
     return false;
   }
-  const name = String((err as { name?: unknown }).name ?? '');
+  const { name } = err as { name?: unknown };
   return name === 'TimeoutError' || name === 'AbortError';
 }
 
@@ -226,7 +226,12 @@ function formatProbeError(err: unknown, timeoutMs: number): string {
   if (isTimeoutError(err)) {
     return `Probe timed out after ${timeoutMs}ms.`;
   }
-  const message = err instanceof Error ? err.message : String(err ?? 'Unknown probe error');
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : 'Unknown probe error';
   if (/tls|ssl|cert/i.test(message)) {
     return truncateText(`TLS/SSL error: ${message}`, 200);
   }

@@ -76,7 +76,7 @@ function createGlobeMock() {
 
   const mock: Record<string, unknown> = {};
   const chainable = (name: string, fn?: (...args: unknown[]) => void) => {
-    mock[name] = vi.fn((...args: unknown[]) => {
+    mock[name] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
       fn?.(...args);
       return mock;
     });
@@ -480,8 +480,8 @@ describe('GlobeViewComponent', () => {
 
   it('enables software-WebGL low-power mode: caps pixelRatio to 1, skips Bloom, and skips 3D intro', () => {
     const internals = component as unknown as GlobeViewInternals;
-    const setPixelRatio = vi.fn();
-    const addPass = vi.fn();
+    const setPixelRatio = vi.fn<(...args: unknown[]) => unknown>();
+    const addPass = vi.fn<(...args: unknown[]) => unknown>();
     const scene = new THREE.Scene();
     scene.scale.setScalar(1e-6);
     scene.rotation.set(0, Math.PI, 0);
@@ -490,10 +490,10 @@ describe('GlobeViewComponent', () => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
     try {
       const glMock = {
-        getExtension: vi.fn((name: string) =>
+        getExtension: vi.fn<(...args: any[]) => any>((name: string) =>
           name === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null,
         ),
-        getParameter: vi.fn((param: number) =>
+        getParameter: vi.fn<(...args: any[]) => any>((param: number) =>
           param === 0x9246 ? 'ANGLE (Google, SwiftShader Device)' : null,
         ),
       };
@@ -535,7 +535,7 @@ describe('GlobeViewComponent', () => {
 
   it('falls back to hardware mode when WEBGL_debug_renderer_info is unavailable or throws', () => {
     const internals = component as unknown as GlobeViewInternals;
-    const setPixelRatio = vi.fn();
+    const setPixelRatio = vi.fn<(...args: unknown[]) => unknown>();
     const origDpr = window.devicePixelRatio;
     Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
     try {
@@ -604,15 +604,15 @@ describe('GlobeViewComponent', () => {
 
   it('skips 3D intro and hides loading overlay immediately when prefers-reduced-motion is active', () => {
     const origMatchMedia = globalThis.matchMedia;
-    globalThis.matchMedia = vi.fn((query: string) => ({
+    globalThis.matchMedia = vi.fn<(...args: any[]) => any>((query: string) => ({
       matches: query.includes('prefers-reduced-motion: reduce'),
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
+      addListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeListener: vi.fn<(...args: unknown[]) => unknown>(),
+      addEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      dispatchEvent: vi.fn<(...args: unknown[]) => unknown>(),
     })) as unknown as typeof matchMedia;
 
     try {
@@ -641,11 +641,11 @@ describe('GlobeViewComponent', () => {
     const origRaf = globalThis.requestAnimationFrame;
     const origCancelRaf = globalThis.cancelAnimationFrame;
     const rafQueue: FrameRequestCallback[] = [];
-    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+    globalThis.requestAnimationFrame = vi.fn<(...args: any[]) => any>((cb: FrameRequestCallback) => {
       rafQueue.push(cb);
       return rafQueue.length;
     });
-    globalThis.cancelAnimationFrame = vi.fn();
+    globalThis.cancelAnimationFrame = vi.fn<(...args: unknown[]) => unknown>();
 
     try {
       const internals = component as unknown as GlobeViewInternals;
@@ -657,19 +657,19 @@ describe('GlobeViewComponent', () => {
       const origPaths = mock['pathsData'] as ReturnType<typeof vi.fn>;
       const origPoints = mock['pointsData'] as ReturnType<typeof vi.fn>;
       const origArcs = mock['arcsData'] as ReturnType<typeof vi.fn>;
-      mock['polygonsData'] = vi.fn((...args: unknown[]) => {
+      mock['polygonsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('polygons');
         return origPolygons(...args);
       });
-      mock['pathsData'] = vi.fn((...args: unknown[]) => {
+      mock['pathsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('paths');
         return origPaths(...args);
       });
-      mock['pointsData'] = vi.fn((...args: unknown[]) => {
+      mock['pointsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('points');
         return origPoints(...args);
       });
-      mock['arcsData'] = vi.fn((...args: unknown[]) => {
+      mock['arcsData'] = vi.fn<(...args: any[]) => any>((...args: unknown[]) => {
         events.push('arcs');
         return origArcs(...args);
       });
@@ -678,7 +678,7 @@ describe('GlobeViewComponent', () => {
       mock['scene'] = () => scene;
       mock['camera'] = () => camera;
       mock['renderer'] = () => ({
-        render: vi.fn(() => {
+        render: vi.fn<(...args: any[]) => any>(() => {
           events.push('render');
         }),
       });
@@ -750,15 +750,15 @@ describe('GlobeViewComponent', () => {
   it('fades .globe-loading out over 250ms and cleans up fade timer on ngOnDestroy', () => {
     vi.useFakeTimers();
     const origMatchMedia = globalThis.matchMedia;
-    globalThis.matchMedia = vi.fn(() => ({
+    globalThis.matchMedia = vi.fn<(...args: any[]) => any>(() => ({
       matches: false,
       media: '',
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
+      addListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeListener: vi.fn<(...args: unknown[]) => unknown>(),
+      addEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      removeEventListener: vi.fn<(...args: unknown[]) => unknown>(),
+      dispatchEvent: vi.fn<(...args: unknown[]) => unknown>(),
     })) as unknown as typeof matchMedia;
 
     try {

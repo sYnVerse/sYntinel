@@ -382,7 +382,7 @@ function extractLocationHint(text: string): string | null {
   if (pinMatch) return pinMatch[1];
 
   // Brackets: [Tokyo], 【Seoul】, (Osaka)
-  const bracketMatch = text.match(/[\[【(]([A-Za-z][A-Za-z\s,'-]{1,30})[\]】)]/u);
+  const bracketMatch = text.match(/[[【(]([A-Za-z][A-Za-z\s,'-]{1,30})[\]】)]/u);
   if (bracketMatch) return bracketMatch[1];
 
   // "in Tokyo", "in Seoul", "@ Bangkok"

@@ -65,7 +65,7 @@ export function sanitizeBadgeLabel(raw: string | null, fallback: string): string
 
 const CHAR_WIDTH_RULES: ReadonlyArray<{ pattern: RegExp; width: number }> = [
   { pattern: /[ilI1.,:;|!'"`]/, width: 0.36 },
-  { pattern: /[frtjc()\[\]{}\-/\\]/, width: 0.48 },
+  { pattern: /[frtjc()[\]{}\-/\\]/, width: 0.48 },
   { pattern: /[mwMW@%]/, width: 0.88 },
   { pattern: / /, width: 0.38 },
   { pattern: /[A-Z]/, width: 0.68 },

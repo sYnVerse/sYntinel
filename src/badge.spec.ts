@@ -38,7 +38,8 @@ function createMockBadgeDb(options: {
         return (options.globalRow ?? { total: 0, down_count: 0, degraded_count: 0 }) as unknown as T;
       }
       if (sql.includes('WHERE service_id = ?')) {
-        const id = String(bound[0] ?? '');
+        const rawId = bound[0];
+        const id = new Set(['string', 'number']).has(typeof rawId) ? String(rawId) : '';
         const status = options.services?.[id];
         if (!status) return null;
         return { service_id: id, status } as unknown as T;

@@ -346,7 +346,7 @@ describe('FocusDashboardComponent', () => {
 
   it('copies service and global badge markdown and resets copied state', async () => {
     vi.useFakeTimers();
-    const writeText = vi.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
       configurable: true,
@@ -395,7 +395,7 @@ describe('FocusDashboardComponent', () => {
   it('does not mutate state or schedule a reset timer if destroyed while clipboard.writeText is pending', async () => {
     vi.useFakeTimers();
     let resolveClipboard!: () => void;
-    const writeText = vi.fn().mockImplementation(
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockImplementation(
       () =>
         new Promise<void>((resolve) => {
           resolveClipboard = resolve;

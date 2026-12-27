@@ -58,9 +58,7 @@ function createMockMcpDb(options?: {
   const transitions = options?.transitions ?? [];
   const snapshots = options?.snapshots ?? [];
 
-  const queryLatestRows = <T>(sql: string, params: unknown[]): T[] => {
-    void sql;
-    void params;
+  const queryLatestRows = <T>(_sql: string, _params: unknown[]): T[] => {
     return latestRows as unknown as T[];
   };
 
@@ -414,7 +412,7 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
 
 describe('MCP discovery endpoints & registry metadata', () => {
   const assetsFallbackStub = {
-    fetch: vi.fn(async () => new Response('<html>SPA</html>', { status: 200 })),
+    fetch: vi.fn<typeof fetch>(async () => new Response('<html>SPA</html>', { status: 200 })),
   };
 
   function assertDiscoveryHeaders(response: Response, expectedCacheControl = 'public, max-age=300') {

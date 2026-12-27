@@ -482,7 +482,7 @@ export class GlobeViewComponent implements AfterViewInit, OnDestroy, OnChanges {
     });
     globe.onCustomLayerClick((point) => {
       const p = point as GlobeMapPoint | null;
-      if (p) void this.onMapMarkerClicked(p);
+      if (p) this.onMapMarkerClicked(p);
     });
     globe.onCustomLayerHover((point) => this.handleCustomLayerHover(point));
   }

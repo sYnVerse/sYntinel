@@ -4,6 +4,11 @@ import * as customProbes from './providers/custom-probes';
 import type { D1Database, D1PreparedStatement, D1Result } from './history';
 import type { ServiceHistoryResponseDto } from './app/history.models';
 
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 declare global {
   interface ExecutionContext {
     waitUntil(promise: Promise<unknown>): void;
@@ -66,7 +71,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
     it('delegates non-API paths to env.ASSETS.fetch when bound', async () => {
       const assetRes = new Response('<html>SPA</html>', { status: 200 });
-      const assetsFetch = vi.fn().mockResolvedValue(assetRes);
+      const assetsFetch = vi.fn<(...args: any[]) => any>().mockResolvedValue(assetRes);
       const req = makeRequest('/index.html');
 
       const res = await worker.fetch(req, { ASSETS: { fetch: assetsFetch } }, dummyCtx);
@@ -134,33 +139,22 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       const res = await worker.fetch(makeRequest('/api/outages?simulate=global-dns'), {}, dummyCtx);
       const body = (await res.json()) as OutageDto[];
 
-      for (const item of body) {
-        if (item.service === 'cloudflare' || item.service === 'aws') {
-          expect(item.status).toBe('down');
-          expect(item.latencyMs).toBeGreaterThanOrEqual(4800);
-          expect(item.description).toContain('DNS');
-        } else {
-          expect(item.status).toBe('degraded');
-          expect(item.latencyMs).toBeGreaterThanOrEqual(1200);
-        }
-      }
+      const downItems = body.filter((item) => item.service === 'cloudflare' || item.service === 'aws');
+      const degradedItems = body.filter((item) => item.service !== 'cloudflare' && item.service !== 'aws');
+      expect(downItems.every((item) => item.status === 'down' && item.latencyMs >= 4800 && item.description.includes('DNS'))).toBe(true);
+      expect(degradedItems.every((item) => item.status === 'degraded' && item.latencyMs >= 1200)).toBe(true);
     });
 
     it('handles simulate=aws-collapse with aws down, dependents degraded, others up', async () => {
       const res = await worker.fetch(makeRequest('/api/outages?simulate=aws-collapse'), {}, dummyCtx);
       const body = (await res.json()) as OutageDto[];
 
-      for (const item of body) {
-        if (item.service === 'aws') {
-          expect(item.status).toBe('down');
-          expect(item.description).toContain('EBS Storage');
-        } else if (['vercel', 'heroku', 'slack'].includes(item.service)) {
-          expect(item.status).toBe('degraded');
-          expect(item.description).toContain('AWS');
-        } else {
-          expect(item.status).toBe('up');
-        }
-      }
+      const awsItems = body.filter((item) => item.service === 'aws');
+      const depItems = body.filter((item) => ['vercel', 'heroku', 'slack'].includes(item.service));
+      const upItems = body.filter((item) => item.service !== 'aws' && !['vercel', 'heroku', 'slack'].includes(item.service));
+      expect(awsItems.every((item) => item.status === 'down' && item.description.includes('EBS Storage'))).toBe(true);
+      expect(depItems.every((item) => item.status === 'degraded' && item.description.includes('AWS'))).toBe(true);
+      expect(upItems.every((item) => item.status === 'up')).toBe(true);
     });
 
     it('forces simulated mode when disaster override is active even with live API keys', async () => {
@@ -318,7 +312,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
     it('fetches boards and monitors in parallel, deduplicates, and maps statuses', async () => {
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) =>
-        handleStatusGatorFixtureRequest(String(input)),
+        handleStatusGatorFixtureRequest(requestUrl(input)),
       );
 
       const res = await worker.fetch(
@@ -426,15 +420,15 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
     function mockPublicFeedResponses(): void {
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) =>
-        respondForPublicFeed(new URL(String(input))),
+        respondForPublicFeed(new URL(requestUrl(input))),
       );
     }
 
     it('returns live public-feeds with 60s caching headers and reuses caches.default on subsequent hits', async () => {
       mockPublicFeedResponses();
       let cachedResponse: Response | undefined;
-      const matchMock = vi.fn(async () => cachedResponse?.clone());
-      const putMock = vi.fn(async (_req: Request, res: Response) => {
+      const matchMock = vi.fn<(...args: any[]) => Promise<any>>(async () => cachedResponse?.clone());
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async (_req: Request, res: Response) => {
         cachedResponse = res;
       });
       Object.defineProperty(globalThis, 'caches', {
@@ -507,14 +501,14 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           'X-sYntinel-Provider': 'public-feeds',
         },
       });
-      const matchMock = vi.fn(async () => cachedResponse.clone());
-      const putMock = vi.fn(async () => {});
+      const matchMock = vi.fn<(...args: any[]) => Promise<any>>(async () => cachedResponse.clone());
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async () => {});
       Object.defineProperty(globalThis, 'caches', {
         configurable: true,
         value: { default: { match: matchMock, put: putMock } },
       });
 
-      const waitUntilSpy = vi.fn();
+      const waitUntilSpy = vi.fn<(...args: any[]) => any>();
       const ctx: ExecutionContext = {
         waitUntil: waitUntilSpy,
         passThroughOnException: () => {},
@@ -561,8 +555,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           'X-sYntinel-Provider': 'public-feeds',
         },
       });
-      const matchMock = vi.fn(async () => storedResponse.clone());
-      const putMock = vi.fn(async (_req: Request, res: Response) => {
+      const matchMock = vi.fn<(...args: any[]) => Promise<any>>(async () => storedResponse.clone());
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async (_req: Request, res: Response) => {
         storedResponse = res;
       });
       Object.defineProperty(globalThis, 'caches', {
@@ -576,7 +570,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       });
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
         await upstreamGate;
-        return respondForPublicFeed(new URL(String(input)));
+        return respondForPublicFeed(new URL(requestUrl(input)));
       });
 
       const waitUntilPromises: Promise<unknown>[] = [];
@@ -647,10 +641,10 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           'X-sYntinel-Provider': 'public-feeds',
         },
       });
-      const putMock = vi.fn(async () => {});
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async () => {});
       Object.defineProperty(globalThis, 'caches', {
         configurable: true,
-        value: { default: { match: vi.fn(async () => staleResponse.clone()), put: putMock } },
+        value: { default: { match: vi.fn<(...args: any[]) => Promise<any>>(async () => staleResponse.clone()), put: putMock } },
       });
       fetchSpy.mockRejectedValue(new Error('upstream outage during refresh'));
 
@@ -717,10 +711,10 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           'X-sYntinel-Cached-At': String(baseNow - 90_000),
         },
       });
-      const matchMock = vi.fn(async (req: Request) =>
+      const matchMock = vi.fn<(...args: any[]) => Promise<any>>(async (req: Request) =>
         req.url.includes('custom-probes') ? storedProbesResponse.clone() : freshFeeds.clone(),
       );
-      const putMock = vi.fn(async (_req: Request, res: Response) => {
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async (_req: Request, res: Response) => {
         storedProbesResponse = res;
       });
       Object.defineProperty(globalThis, 'caches', {
@@ -814,10 +808,10 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           'X-sYntinel-Cached-At': String(baseNow - 90_000),
         },
       });
-      const matchMock = vi.fn(async (req: Request) =>
+      const matchMock = vi.fn<(...args: any[]) => Promise<any>>(async (req: Request) =>
         req.url.includes('custom-probes') ? staleProbesResponse.clone() : freshFeeds.clone(),
       );
-      const putMock = vi.fn(async () => {});
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async () => {});
       Object.defineProperty(globalThis, 'caches', {
         configurable: true,
         value: { default: { match: matchMock, put: putMock } },
@@ -882,8 +876,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
           'X-sYntinel-Provider': 'public-feeds',
         },
       });
-      const matchMock = vi.fn(async () => storedResponse.clone());
-      const putMock = vi.fn(async (_req: Request, res: Response) => {
+      const matchMock = vi.fn<(...args: any[]) => Promise<any>>(async () => storedResponse.clone());
+      const putMock = vi.fn<(...args: any[]) => Promise<any>>(async (_req: Request, res: Response) => {
         storedResponse = res;
       });
       Object.defineProperty(globalThis, 'caches', {
@@ -918,8 +912,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
         configurable: true,
         value: {
           default: {
-            match: vi.fn().mockRejectedValue(new Error('cache match failed')),
-            put: vi.fn().mockRejectedValue(new Error('cache put failed')),
+            match: vi.fn<(...args: any[]) => any>().mockRejectedValue(new Error('cache match failed')),
+            put: vi.fn<(...args: any[]) => any>().mockRejectedValue(new Error('cache put failed')),
           },
         },
       });
@@ -939,7 +933,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
       // Case 1: Pingdom fails, StatusGator succeeds
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-        const url = String(input);
+        const url = requestUrl(input);
         if (url === 'https://api.pingdom.com/api/3.1/checks') {
           return new Response('Unauthorized', { status: 401 });
         }
@@ -961,7 +955,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
 
       // Case 2: Both Pingdom and StatusGator fail, public-feeds succeeds
       fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
-        const parsedUrl = new URL(String(input));
+        const parsedUrl = new URL(requestUrl(input));
         if (parsedUrl.hostname === 'api.pingdom.com') {
           return new Response('Unauthorized', { status: 401 });
         }
@@ -1378,7 +1372,7 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       const originalCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
       Object.defineProperty(globalThis, 'caches', {
         configurable: true,
-        value: { default: { match: vi.fn().mockResolvedValue(cached), put: vi.fn().mockResolvedValue(undefined) } },
+        value: { default: { match: vi.fn<(...args: any[]) => any>().mockResolvedValue(cached), put: vi.fn<(...args: any[]) => any>().mockResolvedValue(undefined) } },
       });
 
       const waitUntilPromises: Promise<unknown>[] = [];
