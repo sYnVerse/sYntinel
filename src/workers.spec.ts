@@ -453,7 +453,8 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(first.status).toBe(200);
       expect(first.headers.get('X-sYntinel-Mode')).toBe('live');
       expect(first.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
-      expect(first.headers.get('Cache-Control')).toBe('public, max-age=60');
+      expect(first.headers.get('Cache-Control')).toBe('public, max-age=60, stale-while-revalidate=300');
+      expect(first.headers.get('X-sYntinel-Cached-At')).toBeNull();
       const firstBody = (await first.json()) as OutageDto[];
       expect(firstBody.length).toBe(31); // 18 Statuspage + 3 GCP + 1 Workspace + 3 Azure + 1 M365 + 3 AWS + 1 Slack + 1 Stripe
       await Promise.all(waitUntilPromises);
@@ -462,14 +463,311 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(callsAfterMiss).toBe(26);
       expect(matchMock).toHaveBeenCalledTimes(1);
       expect(putMock).toHaveBeenCalledTimes(1);
+      expect(cachedResponse?.headers.get('Cache-Control')).toBe('public, max-age=600');
+      expect(Number(cachedResponse?.headers.get('X-sYntinel-Cached-At'))).toBeGreaterThan(0);
 
       const second = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
       expect(second.status).toBe(200);
       expect(second.headers.get('X-sYntinel-Mode')).toBe('live');
       expect(second.headers.get('X-sYntinel-Provider')).toBe('public-feeds');
-      expect(second.headers.get('Cache-Control')).toBe('public, max-age=60');
+      expect(second.headers.get('Cache-Control')).toBe('public, max-age=60, stale-while-revalidate=300');
+      expect(second.headers.get('X-sYntinel-Cached-At')).toBeNull();
       expect(fetchSpy.mock.calls.length).toBe(callsAfterMiss);
       expect(matchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns fresh cached public-feeds (< 60s) without calling fetchPublicFeeds or scheduling refresh', async () => {
+      const baseNow = Date.UTC(2026, 11, 27, 8, 0, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const cachedPayload: OutageDto[] = [
+        {
+          id: 'statuspage-github',
+          title: 'GitHub',
+          description: 'Operational.',
+          link: 'https://www.githubstatus.com',
+          thumbnail: 'https://cdn.simpleicons.org/github/10B981',
+          latencyMs: 35,
+          latitude: 37.7749,
+          longitude: -122.4194,
+          uncertaintyKm: 80,
+          platform: 'statuspage',
+          status: 'up',
+          service: 'github',
+          timestamp: baseNow - 30_000,
+        },
+      ];
+      const cachedResponse = new Response(JSON.stringify(cachedPayload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 30_000),
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const matchMock = vi.fn(async () => cachedResponse.clone());
+      const putMock = vi.fn(async () => {});
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: matchMock, put: putMock } },
+      });
+
+      const waitUntilSpy = vi.fn();
+      const ctx: ExecutionContext = {
+        waitUntil: waitUntilSpy,
+        passThroughOnException: () => {},
+      };
+
+      const res = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=60, stale-while-revalidate=300');
+      expect(res.headers.get('X-sYntinel-Cached-At')).toBeNull();
+      expect(await res.json()).toEqual(cachedPayload);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(putMock).not.toHaveBeenCalled();
+      // @sentry/cloudflare registers 1 flush task per request; no SWR refresh task should be added.
+      expect(waitUntilSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves stale cached public-feeds (> 60s) immediately, schedules single background refresh via waitUntil, and updates cache', async () => {
+      const baseNow = Date.UTC(2026, 11, 27, 8, 5, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const stalePayload: OutageDto[] = [
+        {
+          id: 'statuspage-github',
+          title: 'GitHub',
+          description: 'Cached stale entry.',
+          link: 'https://www.githubstatus.com',
+          thumbnail: 'https://cdn.simpleicons.org/github/10B981',
+          latencyMs: 99,
+          latitude: 37.7749,
+          longitude: -122.4194,
+          uncertaintyKm: 80,
+          platform: 'statuspage',
+          status: 'up',
+          service: 'github',
+          timestamp: baseNow - 120_000,
+        },
+      ];
+      let storedResponse: Response = new Response(JSON.stringify(stalePayload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 120_000),
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const matchMock = vi.fn(async () => storedResponse.clone());
+      const putMock = vi.fn(async (_req: Request, res: Response) => {
+        storedResponse = res;
+      });
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: matchMock, put: putMock } },
+      });
+
+      let resolveUpstream!: () => void;
+      const upstreamGate = new Promise<void>((resolve) => {
+        resolveUpstream = resolve;
+      });
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+        await upstreamGate;
+        return respondForPublicFeed(new URL(String(input)));
+      });
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      try {
+        // First stale request returns immediately with stale body and schedules refresh.
+        // waitUntil receives 1 background refresh task (+1 @sentry/cloudflare flush task).
+        const res1 = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+        expect(res1.status).toBe(200);
+        expect(res1.headers.get('Cache-Control')).toBe('public, max-age=60, stale-while-revalidate=300');
+        expect(res1.headers.get('X-sYntinel-Cached-At')).toBeNull();
+        expect(await res1.json()).toEqual(stalePayload);
+        expect(waitUntilPromises).toHaveLength(2);
+        expect(putMock).not.toHaveBeenCalled();
+
+        // Burst second stale request while refresh is in flight should not schedule a duplicate refresh.
+        // Only @sentry/cloudflare's flush task is added (+1, not +2).
+        const res2 = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+        expect(res2.status).toBe(200);
+        expect(await res2.json()).toEqual(stalePayload);
+        expect(waitUntilPromises).toHaveLength(3);
+        expect(fetchSpy).toHaveBeenCalledTimes(26);
+      } finally {
+        resolveUpstream();
+        await Promise.all(waitUntilPromises);
+      }
+
+      expect(putMock).toHaveBeenCalledTimes(1);
+      expect(storedResponse.headers.get('Cache-Control')).toBe('public, max-age=600');
+      expect(storedResponse.headers.get('X-sYntinel-Cached-At')).toBe(String(baseNow));
+      const refreshed = (await storedResponse.json()) as OutageDto[];
+      expect(refreshed.length).toBe(31);
+    });
+
+    it('catches background public-feeds refresh failure cleanly without rejecting waitUntil', async () => {
+      const baseNow = Date.UTC(2026, 11, 27, 8, 10, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const stalePayload: OutageDto[] = [
+        {
+          id: 'statuspage-github',
+          title: 'GitHub',
+          description: 'Still serving stale.',
+          link: 'https://www.githubstatus.com',
+          thumbnail: 'https://cdn.simpleicons.org/github/10B981',
+          latencyMs: 55,
+          latitude: 37.7749,
+          longitude: -122.4194,
+          uncertaintyKm: 80,
+          platform: 'statuspage',
+          status: 'up',
+          service: 'github',
+          timestamp: baseNow - 90_000,
+        },
+      ];
+      const staleResponse = new Response(JSON.stringify(stalePayload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 90_000),
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const putMock = vi.fn(async () => {});
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: vi.fn(async () => staleResponse.clone()), put: putMock } },
+      });
+      fetchSpy.mockRejectedValue(new Error('upstream outage during refresh'));
+
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      const res = await worker.fetch(makeRequest('/api/outages'), {}, ctx);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(stalePayload);
+      expect(waitUntilPromises).toHaveLength(2);
+      await expect(Promise.all(waitUntilPromises)).resolves.toBeDefined();
+      expect(putMock).not.toHaveBeenCalled();
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        'Public feeds background refresh failed:',
+        expect.any(Error),
+      );
+    });
+
+    it('uses stale-while-revalidate for custom probes cache hits and deduplicates background refreshes', async () => {
+      const baseNow = Date.UTC(2026, 11, 27, 8, 15, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+      const customProbesJson = JSON.stringify([
+        { id: 'site', name: 'christran.io', url: 'https://christran.io' },
+      ]);
+      const freshFeeds = new Response(JSON.stringify([]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 10_000),
+          'X-sYntinel-Mode': 'live',
+          'X-sYntinel-Provider': 'public-feeds',
+        },
+      });
+      const staleProbes: OutageDto[] = [
+        {
+          id: 'custom-site',
+          title: 'christran.io',
+          description: 'Cached probe.',
+          link: 'https://christran.io',
+          thumbnail: 'data:image/svg+xml;base64,abc',
+          latencyMs: 42,
+          latitude: 30.2672,
+          longitude: -97.7431,
+          uncertaintyKm: 15,
+          platform: 'custom',
+          status: 'up',
+          service: 'custom',
+          category: 'My Services',
+          httpStatus: 200,
+          timestamp: baseNow - 90_000,
+        },
+      ];
+      let storedProbesResponse = new Response(JSON.stringify(staleProbes), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=600',
+          'X-sYntinel-Cached-At': String(baseNow - 90_000),
+        },
+      });
+      const matchMock = vi.fn(async (req: Request) =>
+        req.url.includes('custom-probes') ? storedProbesResponse.clone() : freshFeeds.clone(),
+      );
+      const putMock = vi.fn(async (_req: Request, res: Response) => {
+        storedProbesResponse = res;
+      });
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: { default: { match: matchMock, put: putMock } },
+      });
+
+      let resolveProbe!: () => void;
+      const probeGate = new Promise<void>((resolve) => {
+        resolveProbe = resolve;
+      });
+      fetchSpy.mockImplementation(async () => {
+        await probeGate;
+        return new Response('ok', { status: 200 });
+      });
+      const waitUntilPromises: Promise<unknown>[] = [];
+      const ctx: ExecutionContext = {
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+        passThroughOnException: () => {},
+      };
+
+      try {
+        const res1 = await worker.fetch(
+          makeRequest('/api/outages'),
+          { CUSTOM_PROBES_JSON: customProbesJson },
+          ctx,
+        );
+        const res2 = await worker.fetch(
+          makeRequest('/api/outages'),
+          { CUSTOM_PROBES_JSON: customProbesJson },
+          ctx,
+        );
+        expect(await res1.json()).toEqual(staleProbes);
+        expect(await res2.json()).toEqual(staleProbes);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        // 1 refresh task + 2 @sentry/cloudflare flush tasks across 2 requests.
+        expect(waitUntilPromises).toHaveLength(3);
+        expect(putMock).not.toHaveBeenCalled();
+      } finally {
+        resolveProbe();
+        await Promise.all(waitUntilPromises);
+      }
+
+      expect(putMock).toHaveBeenCalledTimes(1);
+      expect(storedProbesResponse.headers.get('Cache-Control')).toBe('public, max-age=600');
+      expect(storedProbesResponse.headers.get('X-sYntinel-Cached-At')).toBe(String(baseNow));
     });
 
     it('falls back gracefully when caches.default match and put throw', async () => {

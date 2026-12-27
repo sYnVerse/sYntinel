@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import worker from '../workers';
 import {
   CUSTOM_PROBE_CATEGORY,
+  DEFAULT_PROBE_TIMEOUT_MS,
   classifyProbeResult,
   fetchCustomProbes,
   parseCustomProbesConfig,
@@ -75,6 +76,8 @@ describe('Custom self-hosted HTTP probes (src/providers/custom-probes.ts)', () =
     expect(parsed[1].id).toBe('christran-io');
     expect(parsed[1].method).toBe('HEAD');
     expect(parsed[1].expectedStatus).toEqual([200, 204]);
+    expect(parsed[1].timeoutMs).toBe(3000);
+    expect(DEFAULT_PROBE_TIMEOUT_MS).toBe(3000);
     expect(parsed[2].timeoutMs).toBe(10000);
     expect(parsed[2].latitude).toBe(37.7);
     expect(parsed[2].longitude).toBe(-122.4);

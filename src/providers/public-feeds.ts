@@ -12,7 +12,7 @@ import { parseSlackStatus, SLACK_STATUS_URL } from './slack-status';
 import { parseStatuspageSummary, STATUSPAGE_PROVIDERS } from './statuspage';
 import { parseStripeStatus, STRIPE_STATUS_URL } from './stripe-status';
 
-const FEED_TIMEOUT_MS = 4500;
+const FEED_TIMEOUT_MS = 3000;
 
 const STATUS_SORT_WEIGHT: Record<OutageDto['status'], number> = {
   down: 3,
