@@ -9,6 +9,7 @@ import {
   scrubEvent,
   scrubSpan,
 } from './sentry-scrub';
+import { registerServiceWorker } from './register-sw';
 
 if (environment.sentryDsn) {
   Sentry.init({
@@ -35,3 +36,4 @@ if (environment.sentryDsn) {
 }
 
 bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
+registerServiceWorker();

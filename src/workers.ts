@@ -325,6 +325,43 @@ async function routeApiRequest(reqCtx: RequestContext): Promise<Response | null>
   return null;
 }
 
+async function handleServiceWorkerRequest(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      status: 405,
+      headers: {
+        Allow: 'GET, HEAD',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  }
+  if (!env.ASSETS) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+  }
+
+  const assetResponse = await env.ASSETS.fetch(request);
+  const contentType = assetResponse.headers.get('Content-Type') || '';
+  if (!assetResponse.ok || contentType.toLowerCase().includes('text/html')) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+  }
+
+  const headers = new Headers(assetResponse.headers);
+  headers.set('Content-Type', 'application/javascript; charset=utf-8');
+  headers.set('Cache-Control', 'no-cache');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  return new Response(assetResponse.body, {
+    status: assetResponse.status,
+    statusText: assetResponse.statusText,
+    headers,
+  });
+}
+
 async function routeRequest(reqCtx: RequestContext): Promise<Response> {
   const { request, url, env, origin } = reqCtx;
   // MCP discovery endpoints (SEP-1649 Server Card & SEP-1960 Manifest)
@@ -335,6 +372,9 @@ async function routeRequest(reqCtx: RequestContext): Promise<Response> {
   }
   if (url.pathname === MCP_MANIFEST_PATH) {
     return handleMcpManifestRequest(request);
+  }
+  if (url.pathname === '/sw.js') {
+    return handleServiceWorkerRequest(request, env);
   }
   if (request.method === 'OPTIONS') {
     return buildCorsPreflightResponse(url, origin);
