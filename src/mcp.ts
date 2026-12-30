@@ -509,8 +509,12 @@ export function buildMcpServerCard() {
 
 export function buildMcpManifest() {
   return {
-    name: MCP_SERVER_NAME,
-    version: MCP_SERVER_VERSION,
+    name: SERVER_INFO.name,
+    title: SERVER_INFO.title,
+    version: SERVER_INFO.version,
+    description: SERVER_INFO.description,
+    websiteUrl: SERVER_INFO.websiteUrl,
+    icons: SERVER_INFO.icons,
     protocolVersion: MCP_DEFAULT_PROTOCOL_VERSION,
     endpoint: MCP_ENDPOINT_URL,
     transport: 'streamable-http',

@@ -579,7 +579,11 @@ describe('MCP discovery endpoints & registry metadata', () => {
     assertDiscoveryHeaders(getRes);
     const manifest = (await getRes.json()) as {
       name: string;
+      title: string;
       version: string;
+      description: string;
+      websiteUrl: string;
+      icons: Array<{ src: string; mimeType: string; sizes: string[] }>;
       protocolVersion: string;
       endpoint: string;
       transport: string;
@@ -588,8 +592,14 @@ describe('MCP discovery endpoints & registry metadata', () => {
       server_card: string;
       tools: Array<{ name: string }>;
     };
-    expect(manifest.name).toBe(MCP_SERVER_NAME);
-    expect(manifest.version).toBe(MCP_SERVER_VERSION);
+    assertValidServerInfo({
+      name: manifest.name,
+      title: manifest.title,
+      version: manifest.version,
+      description: manifest.description,
+      websiteUrl: manifest.websiteUrl,
+      icons: manifest.icons,
+    });
     expect(manifest.protocolVersion).toBe(MCP_DEFAULT_PROTOCOL_VERSION);
     expect(manifest.endpoint).toBe(MCP_ENDPOINT_URL);
     expect(manifest.transport).toBe('streamable-http');
