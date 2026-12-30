@@ -11,6 +11,7 @@ import {
   MCP_SERVER_NAME,
   MCP_SERVER_VERSION,
   MCP_TOOLS,
+  SERVER_INFO,
   handleMcpRequest,
 } from './mcp';
 import type { D1Database, D1PreparedStatement, D1Result } from './history';
@@ -129,6 +130,48 @@ function createMockMcpDb(options?: {
   };
 }
 
+const EXPECTED_SERVER_ICONS = [
+  {
+    src: 'https://syntinel.christran.io/icon-192.png',
+    mimeType: 'image/png',
+    sizes: ['192x192'],
+  },
+  {
+    src: 'https://syntinel.christran.io/icon-512.png',
+    mimeType: 'image/png',
+    sizes: ['512x512'],
+  },
+  {
+    src: 'https://syntinel.christran.io/favicon.svg',
+    mimeType: 'image/svg+xml',
+    sizes: ['any'],
+  },
+];
+
+function assertValidServerInfo(serverInfo: {
+  name: string;
+  title: string;
+  version: string;
+  description: string;
+  websiteUrl: string;
+  icons: Array<{ src: string; mimeType: string; sizes: string[] }>;
+}): void {
+  expect(serverInfo).toEqual(SERVER_INFO);
+  expect(serverInfo.name).toBe(MCP_SERVER_NAME);
+  expect(serverInfo.title).toBe('sYntinel MCP Server');
+  expect(serverInfo.version).toBe(MCP_SERVER_VERSION);
+  expect(serverInfo.description.length).toBeGreaterThan(0);
+  expect(serverInfo.websiteUrl).toBe('https://syntinel.christran.io');
+  expect(new URL(serverInfo.websiteUrl).protocol).toBe('https:');
+  expect(serverInfo.icons).toEqual(EXPECTED_SERVER_ICONS);
+  for (const icon of serverInfo.icons) {
+    expect(new URL(icon.src).protocol).toBe('https:');
+    expect(icon.mimeType).toMatch(/^image\/[a-z0-9.+-]+$/i);
+    expect(icon.sizes.length).toBeGreaterThan(0);
+    expect(icon.sizes.every((size) => size === 'any' || /^\d+x\d+$/.test(size))).toBe(true);
+  }
+}
+
 describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
   let consoleErrorSpy: MockInstance<typeof console.error>;
 
@@ -155,12 +198,19 @@ describe('MCP server endpoint (/mcp & src/mcp.ts)', () => {
     const initJson = (await initRes.json()) as {
       result: {
         protocolVersion: string;
-        serverInfo: { name: string };
+        serverInfo: {
+          name: string;
+          title: string;
+          version: string;
+          description: string;
+          websiteUrl: string;
+          icons: Array<{ src: string; mimeType: string; sizes: string[] }>;
+        };
         capabilities: { tools: object };
       };
     };
     expect(initJson.result.protocolVersion).toBe('2024-11-05');
-    expect(initJson.result.serverInfo.name).toBe(MCP_SERVER_NAME);
+    assertValidServerInfo(initJson.result.serverInfo);
     expect(initJson.result.capabilities.tools).toEqual({});
 
     const notifRes = await worker.fetch(
@@ -491,7 +541,14 @@ describe('MCP discovery endpoints & registry metadata', () => {
       name: string;
       version: string;
       protocolVersion: string;
-      serverInfo: { name: string; version: string };
+      serverInfo: {
+        name: string;
+        title: string;
+        version: string;
+        description: string;
+        websiteUrl: string;
+        icons: Array<{ src: string; mimeType: string; sizes: string[] }>;
+      };
       transport: { type: string; endpoint: string };
       authentication: { required: boolean; type: string };
       capabilities: { tools: { listChanged: boolean } };
@@ -500,8 +557,7 @@ describe('MCP discovery endpoints & registry metadata', () => {
     expect(card.name).toBe(MCP_SERVER_NAME);
     expect(card.version).toBe(MCP_SERVER_VERSION);
     expect(card.protocolVersion).toBe(MCP_DEFAULT_PROTOCOL_VERSION);
-    expect(card.serverInfo.name).toBe(MCP_SERVER_NAME);
-    expect(card.serverInfo.version).toBe(MCP_SERVER_VERSION);
+    assertValidServerInfo(card.serverInfo);
     expect(card.transport).toEqual({
       type: 'streamable-http',
       endpoint: MCP_ENDPOINT_URL,
