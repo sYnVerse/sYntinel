@@ -9,6 +9,48 @@ export const MCP_ENDPOINT_URL = `${MCP_PUBLIC_ORIGIN}/mcp`;
 export const MCP_SERVER_CARD_PATH = '/.well-known/mcp/server-card.json';
 export const MCP_SERVER_CARD_URL = `${MCP_PUBLIC_ORIGIN}${MCP_SERVER_CARD_PATH}`;
 export const MCP_MANIFEST_PATH = '/.well-known/mcp';
+
+export interface McpServerIcon {
+  readonly src: string;
+  readonly mimeType: string;
+  readonly sizes: readonly string[];
+}
+
+export interface McpServerInfo {
+  readonly name: string;
+  readonly title: string;
+  readonly version: string;
+  readonly description: string;
+  readonly websiteUrl: string;
+  readonly icons: readonly McpServerIcon[];
+}
+
+export const SERVER_INFO: McpServerInfo = {
+  name: MCP_SERVER_NAME,
+  title: 'sYntinel MCP Server',
+  version: MCP_SERVER_VERSION,
+  description:
+    'Public, read-only MCP server exposing live global service health, status transitions, and 24-hour uptime/latency history from sYntinel.',
+  websiteUrl: MCP_PUBLIC_ORIGIN,
+  icons: [
+    {
+      src: `${MCP_PUBLIC_ORIGIN}/icon-192.png`,
+      mimeType: 'image/png',
+      sizes: ['192x192'],
+    },
+    {
+      src: `${MCP_PUBLIC_ORIGIN}/icon-512.png`,
+      mimeType: 'image/png',
+      sizes: ['512x512'],
+    },
+    {
+      src: `${MCP_PUBLIC_ORIGIN}/favicon.svg`,
+      mimeType: 'image/svg+xml',
+      sizes: ['any'],
+    },
+  ],
+};
+
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26']);
 const DISCOVERY_CACHE_CONTROL = 'public, max-age=300';
 const DISCOVERY_ALLOW_METHODS = 'GET, HEAD, OPTIONS';
@@ -435,13 +477,7 @@ class InvalidToolArgsError extends Error {
 
 export function buildMcpServerCard() {
   return {
-    serverInfo: {
-      name: MCP_SERVER_NAME,
-      title: 'sYntinel MCP Server',
-      version: MCP_SERVER_VERSION,
-      description:
-        'Public, read-only MCP server exposing live global service health, status transitions, and 24-hour uptime/latency history from sYntinel.',
-    },
+    serverInfo: SERVER_INFO,
     name: MCP_SERVER_NAME,
     version: MCP_SERVER_VERSION,
     protocolVersion: MCP_DEFAULT_PROTOCOL_VERSION,
@@ -473,8 +509,12 @@ export function buildMcpServerCard() {
 
 export function buildMcpManifest() {
   return {
-    name: MCP_SERVER_NAME,
-    version: MCP_SERVER_VERSION,
+    name: SERVER_INFO.name,
+    title: SERVER_INFO.title,
+    version: SERVER_INFO.version,
+    description: SERVER_INFO.description,
+    websiteUrl: SERVER_INFO.websiteUrl,
+    icons: SERVER_INFO.icons,
     protocolVersion: MCP_DEFAULT_PROTOCOL_VERSION,
     endpoint: MCP_ENDPOINT_URL,
     transport: 'streamable-http',
@@ -623,10 +663,7 @@ function handleInitializeMethod(
   return jsonRpcResult(id, {
     protocolVersion,
     capabilities: { tools: {} },
-    serverInfo: {
-      name: MCP_SERVER_NAME,
-      version: MCP_SERVER_VERSION,
-    },
+    serverInfo: SERVER_INFO,
   });
 }
 
