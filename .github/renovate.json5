@@ -1,0 +1,103 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  // Renovate config for sYntinel, standardized from sYnVerse/sYnX.
+  // Tier A: low-risk automerge is enabled for GitHub Actions digest/pin/patch/minor
+  // updates and stable (>=1.0) devDependencies patch/minor updates only.
+  extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+
+  timezone: 'America/Los_Angeles',
+  // Weekly, Monday morning Pacific.
+  schedule: ['* 0-6 * * 1'],
+
+  minimumReleaseAge: '3 days',
+  // Do not open a branch or PR, and so do not request auto-merge, until the
+  // 3-day release-age check has passed.
+  internalChecksFilter: 'strict',
+  prConcurrentLimit: 5,
+  dependencyDashboard: { enabled: true },
+
+  // Automerge is off by default and enabled only in the low-risk rules below.
+  automerge: false,
+  platformAutomerge: true,
+  automergeType: 'pr',
+  automergeStrategy: 'squash',
+  // Commit through the GitHub API as the Renovate app so commits are verified
+  // and satisfy the master branch required-signatures rule.
+  platformCommit: 'enabled',
+
+  lockFileMaintenance: { enabled: false },
+
+  // GitHub Dependabot security alerts stay on at the repo level. These settings
+  // let Renovate also open fix PRs from GitHub alerts and from OSV.
+  // Security PRs always stay manual.
+  vulnerabilityAlerts: { enabled: true, automerge: false },
+  osvVulnerabilityAlerts: true,
+
+  // Use chore(...) titles instead of the recommended preset's fix(...) prefix
+  // for production dependencies so squash-merged PRs stay Conventional.
+  semanticCommits: 'enabled',
+  semanticCommitType: 'chore',
+
+  packageRules: [
+    // --- Groups (manual by default) -----------------------------------------
+    {
+      description: 'Group runtime npm updates as manual PRs. Low-risk devDependency updates are split into an automerge group below.',
+      matchManagers: ['npm'],
+      groupName: 'dependencies',
+      semanticCommitScope: 'deps',
+      addLabels: ['dependencies'],
+    },
+
+    // --- Low-risk automerge (separate groups so they are not mixed with manual updates)
+    {
+      description: 'Automerge patch and minor updates of stable (>=1.0) devDependencies. Majors, 0.x minors, and runtime dependencies stay manual.',
+      matchManagers: ['npm'],
+      matchDepTypes: ['devDependencies'],
+      matchUpdateTypes: ['patch', 'minor'],
+      matchCurrentVersion: '!/^0/',
+      groupName: 'devDependencies',
+      semanticCommitScope: 'deps',
+      addLabels: ['dependencies'],
+      automerge: true,
+      automergeType: 'pr',
+      platformAutomerge: true,
+    },
+    {
+      description: 'Automerge GitHub Actions digest, pin, patch, and minor updates. Majors stay manual in a separate group.',
+      matchManagers: ['github-actions'],
+      matchUpdateTypes: ['digest', 'pin', 'patch', 'minor'],
+      groupName: 'GitHub Actions',
+      semanticCommitScope: 'ci',
+      addLabels: ['dependencies'],
+      automerge: true,
+      automergeType: 'pr',
+      platformAutomerge: true,
+    },
+    {
+      description: 'Keep GitHub Actions major updates manual.',
+      matchManagers: ['github-actions'],
+      matchUpdateTypes: ['major'],
+      groupName: 'GitHub Actions majors',
+      semanticCommitScope: 'ci',
+      addLabels: ['dependencies'],
+      automerge: false,
+    },
+
+    // --- Manual approval gates (Dependency Dashboard) -----------------------
+    {
+      description: 'Gate major updates behind Dependency Dashboard approval so breaking updates wait for explicit opt-in.',
+      matchUpdateTypes: ['major'],
+      dependencyDashboardApproval: true,
+      automerge: false,
+    },
+    {
+      description: 'Gate npm 0.x minor updates behind Dependency Dashboard approval and ungroup them so pre-1.0 breaking minors are reviewed individually.',
+      matchManagers: ['npm'],
+      matchCurrentVersion: '/^0\\./',
+      matchUpdateTypes: ['minor'],
+      groupName: null,
+      dependencyDashboardApproval: true,
+      automerge: false,
+    },
+  ],
+}
