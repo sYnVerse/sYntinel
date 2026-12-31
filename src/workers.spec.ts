@@ -90,6 +90,71 @@ describe('Cloudflare Worker (src/workers.ts)', () => {
       expect(res.status).toBe(404);
       expect(await res.text()).toBe('Not Found');
     });
+
+    it('serves /sw.js as JavaScript with Cache-Control: no-cache and nosniff', async () => {
+      const assetRes = new Response("self.addEventListener('install', () => {});", {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/javascript',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+      const assetsFetch = vi.fn<(...args: any[]) => any>().mockResolvedValue(assetRes);
+      const req = makeRequest('/sw.js');
+
+      const res = await worker.fetch(req, { ASSETS: { fetch: assetsFetch } }, dummyCtx);
+
+      expect(assetsFetch).toHaveBeenCalledWith(req);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Type')).toBe('application/javascript; charset=utf-8');
+      expect(res.headers.get('Cache-Control')).toBe('no-cache');
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(await res.text()).toContain('install');
+    });
+
+    it('supports HEAD /sw.js and rejects non-GET/HEAD with 405', async () => {
+      const assetsFetch = vi.fn<(...args: any[]) => any>().mockResolvedValue(
+        new Response(null, {
+          status: 200,
+          headers: { 'Content-Type': 'application/javascript' },
+        }),
+      );
+      const headRes = await worker.fetch(
+        makeRequest('/sw.js', { method: 'HEAD' }),
+        { ASSETS: { fetch: assetsFetch } },
+        dummyCtx,
+      );
+      expect(headRes.status).toBe(200);
+      expect(headRes.headers.get('Content-Type')).toBe('application/javascript; charset=utf-8');
+      expect(headRes.headers.get('Cache-Control')).toBe('no-cache');
+
+      const postRes = await worker.fetch(
+        makeRequest('/sw.js', { method: 'POST' }),
+        { ASSETS: { fetch: assetsFetch } },
+        dummyCtx,
+      );
+      expect(postRes.status).toBe(405);
+      expect(postRes.headers.get('Allow')).toBe('GET, HEAD');
+    });
+
+    it('returns 404 for /sw.js when ASSETS falls through to SPA HTML or is unbound', async () => {
+      const htmlFallback = new Response('<!doctype html><html></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+      const assetsFetch = vi.fn<(...args: any[]) => any>().mockResolvedValue(htmlFallback);
+      const fallbackRes = await worker.fetch(
+        makeRequest('/sw.js'),
+        { ASSETS: { fetch: assetsFetch } },
+        dummyCtx,
+      );
+      expect(fallbackRes.status).toBe(404);
+      expect(fallbackRes.headers.get('Cache-Control')).toBe('no-cache');
+
+      const unboundRes = await worker.fetch(makeRequest('/sw.js'), {}, dummyCtx);
+      expect(unboundRes.status).toBe(404);
+      expect(unboundRes.headers.get('Cache-Control')).toBe('no-cache');
+    });
   });
 
   describe('simulated mode', () => {

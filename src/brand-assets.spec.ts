@@ -139,25 +139,36 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
     assertOpaqueFullBleed('icon-512-maskable.png', 512);
   });
 
-  it('configures manifest.webmanifest with canonical colors and maskable icon', () => {
+  it('configures manifest.webmanifest with canonical colors, scope, maskable icon, and screenshots', () => {
     const manifest = JSON.parse(
       fs.readFileSync(path.join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf-8'),
     ) as {
+      id: string;
       name: string;
       short_name: string;
       theme_color: string;
       background_color: string;
       display: string;
       start_url: string;
+      scope: string;
       description: string;
       icons: Array<{ src: string; sizes: string; purpose?: string }>;
+      screenshots: Array<{
+        src: string;
+        sizes: string;
+        type: string;
+        form_factor?: string;
+        label?: string;
+      }>;
     };
+    expect(manifest.id).toBe('/');
     expect(manifest.name).toBe('sYntinel');
     expect(manifest.short_name).toBe('sYntinel');
     expect(manifest.theme_color).toBe('#0B1021');
     expect(manifest.background_color).toBe('#0F172A');
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
+    expect(manifest.scope).toBe('/');
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.icons.some((i) => i.src === '/icon-192.png?v=2' && i.sizes === '192x192')).toBe(
       true,
@@ -175,6 +186,31 @@ describe('sYntinel canonical brand bundle and SEO metadata', () => {
           i.purpose === 'maskable',
       ),
     ).toBe(true);
+
+    expect(Array.isArray(manifest.screenshots)).toBe(true);
+    const wide = manifest.screenshots.find((s) => s.form_factor === 'wide');
+    const narrow = manifest.screenshots.find((s) => s.form_factor === 'narrow');
+    expect(wide).toBeDefined();
+    expect(narrow).toBeDefined();
+
+    const dimensions = manifest.screenshots.map((screenshot) => {
+      expect(screenshot.type).toBe('image/png');
+      const relativePath = screenshot.src.split('?')[0].replace(/^\//, '');
+      const fullPath = path.join(PUBLIC_DIR, relativePath);
+      expect(fs.existsSync(fullPath), `missing screenshot public/${relativePath}`).toBe(true);
+
+      const buf = fs.readFileSync(fullPath);
+      expect(buf.subarray(0, 8).equals(PNG_SIGNATURE), `${relativePath} PNG signature`).toBe(true);
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      expect(screenshot.sizes, `${relativePath} declared sizes`).toBe(`${width}x${height}`);
+      return { formFactor: screenshot.form_factor, width, height };
+    });
+
+    const wideDim = dimensions.find((d) => d.formFactor === 'wide')!;
+    const narrowDim = dimensions.find((d) => d.formFactor === 'narrow')!;
+    expect(wideDim.width).toBeGreaterThan(wideDim.height);
+    expect(narrowDim.height).toBeGreaterThan(narrowDim.width);
   });
 
   it('wires canonical head tags and valid WebApplication JSON-LD in src/index.html', () => {
