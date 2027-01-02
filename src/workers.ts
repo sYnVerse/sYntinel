@@ -79,6 +79,7 @@ export interface Env {
   GLOBALPING_API_TOKEN?: string;
   SENTRY_DSN?: string;
   SENTRY_ENVIRONMENT?: string;
+  SENTRY_RELEASE?: string;
   CF_VERSION_METADATA?: {
     readonly id?: string;
     readonly tag?: string;
@@ -236,12 +237,29 @@ interface RequestContext {
   origin: string;
 }
 
+export const SYNTINEL_CRON_MONITOR_SLUGS: Readonly<Record<string, string>> = {
+  '*/5 * * * *': 'syntinel-status-poll',
+};
+
+export function resolveCronMonitorSlug(cron: string): string | undefined {
+  return SYNTINEL_CRON_MONITOR_SLUGS[cron];
+}
+
+export function resolveServerSentryRelease(env: Env): string | undefined {
+  return env.SENTRY_RELEASE?.trim() || env.CF_VERSION_METADATA?.id;
+}
+
 export default Sentry.withSentry(
   (env: Env) => ({
     dsn: env.SENTRY_DSN,
     environment: env.SENTRY_ENVIRONMENT,
-    release: env.CF_VERSION_METADATA?.id,
+    release: resolveServerSentryRelease(env),
     enabled: Boolean(env.SENTRY_DSN),
+    integrations: [
+      Sentry.cronTriggersIntegration({
+        monitorSlug: resolveCronMonitorSlug,
+      }),
+    ],
     tracesSampleRate: env.SENTRY_ENVIRONMENT === 'development' ? 1.0 : 0.1,
     dataCollection: RESTRICTIVE_DATA_COLLECTION,
     beforeSend: scrubEvent,

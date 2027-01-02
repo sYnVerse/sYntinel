@@ -9,5 +9,6 @@ export const environment = {
   /** Sentry browser DSN (leave empty in committed config to avoid unintended events in CI/E2E). */
   sentryDsn: '',
   sentryEnvironment: 'development',
+  sentryRelease: '',
   sentryTracesSampleRate: 1.0,
 };

@@ -15,6 +15,7 @@ if (environment.sentryDsn) {
   Sentry.init({
     dsn: environment.sentryDsn,
     environment: environment.sentryEnvironment,
+    ...(environment.sentryRelease ? { release: environment.sentryRelease } : {}),
     integrations: [
       Sentry.browserTracingIntegration(),
       Sentry.replayIntegration({

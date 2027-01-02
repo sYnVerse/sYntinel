@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scrubBreadcrumb, scrubEvent, scrubSpan } from './sentry-scrub';
+import { resolveCronMonitorSlug, resolveServerSentryRelease } from './workers';
 
 const SAMPLE_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
@@ -196,6 +197,27 @@ describe('sentry-scrub', () => {
         'url.full': 'https://api.example.com/v1/probes',
         'custom.note': 'Bearer [Filtered] [Filtered JWT]',
       });
+    });
+  });
+
+  describe('worker cron monitor and release wiring', () => {
+    it('maps the 5-minute cron schedule to the syntinel-status-poll monitor slug', () => {
+      expect(resolveCronMonitorSlug('*/5 * * * *')).toBe('syntinel-status-poll');
+      expect(resolveCronMonitorSlug('0 * * * *')).toBeUndefined();
+    });
+
+    it('prefers SENTRY_RELEASE over CF_VERSION_METADATA.id', () => {
+      expect(
+        resolveServerSentryRelease({
+          SENTRY_RELEASE: 'abc123def456',
+          CF_VERSION_METADATA: { id: 'cf-uuid' },
+        }),
+      ).toBe('abc123def456');
+      expect(
+        resolveServerSentryRelease({
+          CF_VERSION_METADATA: { id: 'cf-uuid' },
+        }),
+      ).toBe('cf-uuid');
     });
   });
 });

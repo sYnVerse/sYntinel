@@ -1,13 +1,25 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+function resolveGitSha() {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+}
 
 const isWin = process.platform === 'win32';
 const FRONTEND_DIR = path.resolve('dist/syntinel-angular/browser');
 const SENTRY_BIN = path.resolve('node_modules/.bin', isWin ? 'sentry.cmd' : 'sentry');
 const hasSentryToken = Boolean(process.env.SENTRY_AUTH_TOKEN?.trim());
-const release = process.env.SENTRY_RELEASE?.trim() || '';
+const release =
+  process.env.SENTRY_RELEASE?.trim() ||
+  process.env.GITHUB_SHA?.trim() ||
+  process.env.WORKERS_CI_COMMIT_SHA?.trim() ||
+  resolveGitSha();
 const frontendProject =
   process.env.SENTRY_PROJECT_FRONTEND?.trim() ||
   process.env.SENTRY_PROJECT?.trim() ||
@@ -60,7 +72,7 @@ try {
   if (hasSentryToken) {
     buildArgs.push('--sourcemaps');
   }
-  run('node', buildArgs);
+  run('node', buildArgs, release ? { SENTRY_RELEASE: release } : {});
 
   if (hasSentryToken) {
     injectAndUploadSourceMaps(FRONTEND_DIR, frontendProject);
@@ -76,17 +88,25 @@ if (hasSentryToken) {
     run('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', workerOutDir]);
     injectAndUploadSourceMaps(workerOutDir, serverProject);
     // Deploy the exact Debug-ID-injected Worker bundle
-    run('npx', [
+    const deployArgs = [
       'wrangler',
       'deploy',
       path.join(workerOutDir, 'workers.js'),
       '--config',
       'wrangler.jsonc',
       '--no-bundle',
-    ]);
+    ];
+    if (release) {
+      deployArgs.push('--var', `SENTRY_RELEASE:${release}`);
+    }
+    run('npx', deployArgs);
   } finally {
     rmSync(workerOutDir, { recursive: true, force: true });
   }
 } else {
-  run('npx', ['wrangler', 'deploy']);
+  const deployArgs = ['wrangler', 'deploy'];
+  if (release) {
+    deployArgs.push('--var', `SENTRY_RELEASE:${release}`);
+  }
+  run('npx', deployArgs);
 }

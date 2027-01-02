@@ -7,5 +7,6 @@ export const environment = {
   /** Sentry browser DSN (leave empty until configured for production builds). */
   sentryDsn: '',
   sentryEnvironment: 'production',
+  sentryRelease: '',
   sentryTracesSampleRate: 0.1,
 };
