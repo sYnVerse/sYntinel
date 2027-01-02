@@ -4,6 +4,7 @@
   // Tier A: low-risk automerge is enabled for GitHub Actions digest/pin/patch/minor
   // updates and stable (>=1.0) devDependencies patch/minor updates only.
   extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+  forkProcessing: 'enabled',
 
   timezone: 'America/Los_Angeles',
   // Weekly, Monday morning Pacific.
